@@ -1,4 +1,4 @@
-# NeXT-Server 1.0.1 — wyx2685 xray-core upgrade
+# NeXT-Server 0.3.20 — wyx2685 xray-core upgrade
 
 ## Core pin (exact)
 
@@ -181,8 +181,8 @@ installed or run; no live panel test.
 
 - `allowed_sni` (and `alpn`, `reality_server_names`,
   `reality_short_ids`, `padding_scheme`) now accept either an array
-  (`["node.example.com"]`) or a plain string like `host`
-  (`"node.example.com"`, comma/semicolon separated for several).
+  (`["cdn.example.com"]`) or a plain string like `host`
+  (`"cdn.example.com"`, comma/semicolon separated for several).
   The string form previously failed to unmarshal and panicked the node.
 
 ## Default SNI whitelist = node domain (2026-12-31)
@@ -235,3 +235,25 @@ Audited against the fork's deprecation warnings and Xray docs:
   X-Forwarded-For address becomes the client IP, so nodes behind
   a CDN report the real client IP instead of the CDN edge IP.
   Invalid entries warn and are skipped.
+
+## Panel-issued protocol and certificate config
+
+- `NodeType: auto` (or omitted) in config.yml resolves the
+  protocol from the panel node sort on every sync:
+  0=shadowsocks, 1=shadowsocks2022, 2=trojan, 3=vmess, 4=vless,
+  5=anytls, 6=hysteria2, 7=tuic. A concrete local NodeType still
+  wins (legacy deployments unchanged); unknown sort in auto mode
+  fails with a clear error. Node tag, logs, user sync and traffic
+  reporting all use the resolved type, and changing the protocol
+  in the panel rebuilds the node without touching config.yml.
+- Panel `custom_config.cert_config` (`cert_mode`
+  none/file/dns/http, `cert_domain`, `cert_file`, `key_file`,
+  `provider`, `email`, `dns_env`) overrides the local CertConfig
+  when present, including lego issuance and cert-monitor renewal
+  for dns/http. `cert_mode: "none"` keeps backend TLS off even
+  when security=tls (nginx/CDN terminating TLS). Without
+  cert_config, local CertConfig behavior is unchanged; the SNI
+  guard (whitelist defaults to host, self-signed re-issue, soft
+  failure) works the same with panel-issued certificates.
+- Minimal node entry is now just ApiHost/ApiKey/NodeID with
+  `NodeType: auto` and no CertConfig.
