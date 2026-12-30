@@ -89,6 +89,7 @@ function show_menu() {
     echo -e "${GREEN}11${NC}. 生成路由规则"
     echo -e "${GREEN}12${NC}. 生成节点配置"
     echo -e "${GREEN}13${NC}. 生成DNS解锁配置"
+    echo -e "${GREEN}18${NC}. 面板 custom_config 模版（8种协议）"
     echo "----------------------------"
     echo -e "${YELLOW}【节点管理】${NC}"
     echo -e "${GREEN}14${NC}. 查看节点"
@@ -100,7 +101,7 @@ function show_menu() {
 }
 
 function download_and_install() {
-    echo -e "${BLUE}正在下载 NeXT-Server...${NC}"
+    echo -e "${BLUE}正在下载 NeXT-Server $LATEST_TAG ($ARCH_NAME)...${NC}"
     if ! wget -q --show-progress -O /tmp/next-server.tar.gz "$DOWNLOAD_URL"; then
         echo -e "${RED}❌ 下载失败，请检查网络连接${NC}"
         return 1
@@ -290,6 +291,11 @@ function diagnose_connection() {
     fi
     echo ""
     
+    # 1.5 程序版本
+    echo -e "${YELLOW}【版本】${NC}"
+    "$INSTALL_DIR/next-server" version 2>/dev/null | head -3
+    echo ""
+
     # 2. 监听端口
     echo -e "${YELLOW}【2】监听端口${NC}"
     if command -v ss &> /dev/null; then
@@ -1478,6 +1484,116 @@ EOF
     echo -e "${GREEN}✅ DNS 解锁配置已生成: $output_file${NC}"
 }
 
+
+function show_panel_templates() {
+    echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+    echo -e "${BLUE}      面板 custom_config 模版${NC}"
+    echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
+    echo "节点类型填在面板节点类型字段，custom_config 填下面 JSON。"
+    echo "TLS 节点 SNI 白名单默认等于 host，不用填 allowed_sni；关填 \"off\"。"
+    echo ""
+    echo -e "${YELLOW}【vmess ws+tls】${NC}"
+    cat <<'EOF'
+{
+  "offset_port_node": "443",
+  "network": "ws",
+  "security": "tls",
+  "host": "node.example.com",
+  "path": "/ws",
+  "ws-opts": {
+    "path": "/ws",
+    "headers": {
+      "Host": "node.example.com"
+    }
+  }
+}
+EOF
+    echo -e "${YELLOW}【vless REALITY 偷证书】${NC}"
+    cat <<'EOF'
+{
+  "offset_port_node": "443",
+  "network": "tcp",
+  "security": "reality",
+  "flow": "xtls-rprx-vision",
+  "reality_private_key": "<私钥>",
+  "reality_dest": "www.microsoft.com:443",
+  "reality_server_names": "www.microsoft.com",
+  "reality_short_ids": "abcd1234"
+}
+EOF
+    echo -e "${YELLOW}【trojan tcp+tls】${NC}"
+    cat <<'EOF'
+{
+  "offset_port_node": "443",
+  "host": "node.example.com"
+}
+EOF
+    echo -e "${YELLOW}【trojan ws 过 Cloudflare CDN 拿真实IP】${NC}"
+    cat <<'EOF'
+{
+  "offset_port_node": "10006",
+  "network": "ws",
+  "security": "none",
+  "host": "node.example.com",
+  "path": "/ws",
+  "trusted_x_forwarded_for": "cloudflare"
+}
+EOF
+    echo -e "${YELLOW}【shadowsocks】${NC}"
+    cat <<'EOF'
+{
+  "offset_port_node": "10004",
+  "method": "aes-256-gcm"
+}
+EOF
+    echo -e "${YELLOW}【shadowsocks2022】${NC}"
+    cat <<'EOF'
+{
+  "offset_port_node": "10005",
+  "method": "2022-blake3-aes-128-gcm",
+  "server_key": "<服务端PSK的base64>"
+}
+EOF
+    echo -e "${YELLOW}【hysteria2】${NC}"
+    cat <<'EOF'
+{
+  "offset_port_node": "443",
+  "host": "node.example.com",
+  "up_mbps": 100,
+  "down_mbps": 200
+}
+EOF
+    echo -e "${YELLOW}【tuic】${NC}"
+    cat <<'EOF'
+{
+  "offset_port_node": "443",
+  "host": "node.example.com",
+  "congestion_control": "bbr",
+  "zero_rtt": true
+}
+EOF
+    echo -e "${YELLOW}【anytls】${NC}"
+    cat <<'EOF'
+{
+  "offset_port_node": "443",
+  "host": "node.example.com",
+  "padding_scheme": [
+    "stop=8",
+    "0=30-30",
+    "1=100-400",
+    "2=400-500,c,500-1000,c,500-1000,c,500-1000,c,500-1000",
+    "3=9-9,500-1000",
+    "4=500-1000",
+    "5=500-1000",
+    "6=500-1000",
+    "7=500-1000"
+  ]
+}
+EOF
+    echo ""
+    echo "完整模版见仓库 docs/面板配置模版.md"
+}
+
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # 主菜单循环
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
@@ -1535,13 +1651,16 @@ while true; do
             ;;
         17)
             switch_node_type
-            ;;      
+            ;;
+        18)
+            show_panel_templates
+            ;;
         0)
             echo -e "${GREEN}👋 再见！${NC}"
             exit 0
             ;;
         *)
-            echo -e "${RED}❌ 无效选择，请输入 0-17${NC}"
+            echo -e "${RED}❌ 无效选择，请输入 0-18${NC}"
             ;;
     esac
 
