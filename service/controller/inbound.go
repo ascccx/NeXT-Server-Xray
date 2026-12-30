@@ -276,26 +276,31 @@ func buildStreamSetting(config *Config, nodeInfo *api.NodeInfo, nodeType string)
 		// Shadowsocks carries its own encryption; other protocols
 		// without TLS/REALITY rely on the panel operator's choice.
 	case "tls":
-		// CertMode "none" historically forces TLS off.
-		if config.CertConfig != nil && config.CertConfig.CertMode == "none" {
+		// Panel cert_config overrides local CertConfig.
+		certConfig := effectiveCertConfig(config, nodeInfo)
+		// CertMode "none" historically forces TLS off (backend
+		// behind nginx/CDN terminating TLS).
+		if certConfig != nil && certConfig.CertMode == "none" {
 			if len(nodeInfo.AllowedSNI) > 0 {
 				log.Printf("node type %s: allowed_sni ignored, CertMode is none", nodeType)
 			}
 			break
 		}
-		if config.CertConfig == nil {
-			return nil, fmt.Errorf("node type %s requires TLS but CertConfig is not set", nodeType)
+		if certConfig == nil {
+			return nil, fmt.Errorf("node type %s requires TLS but CertConfig is not set (set CertConfig in config.yml or cert_config in panel custom_config)", nodeType)
 		}
-		guard, allowedSNI, _, err := effectiveSNIGuard(config, nodeInfo)
+		guardConfig := *config
+		guardConfig.CertConfig = certConfig
+		guard, allowedSNI, _, err := effectiveSNIGuard(&guardConfig, nodeInfo)
 		if err != nil {
 			log.Printf("node type %s: SNI guard disabled: %s", nodeType, err)
 			guard, allowedSNI = false, nil
 		}
-		certFile, keyFile, err := getCertFile(config.CertConfig)
+		certFile, keyFile, err := getCertFile(certConfig)
 		if err != nil {
 			return nil, err
 		}
-		certConfig, err := buildSNIGuardedCert(certFile, keyFile, allowedSNI)
+		tlsCert, err := buildSNIGuardedCert(certFile, keyFile, allowedSNI)
 		if err != nil {
 			// The SNI guard must never take a working node (or the
 			// whole service, via the controller's startup panic)
@@ -303,7 +308,7 @@ func buildStreamSetting(config *Config, nodeInfo *api.NodeInfo, nodeType string)
 			// Other nodes on the machine are unaffected.
 			log.Printf("node type %s: SNI guard disabled: %s", nodeType, err)
 			guard = false
-			certConfig, err = buildSNIGuardedCert(certFile, keyFile, nil)
+			tlsCert, err = buildSNIGuardedCert(certFile, keyFile, nil)
 			if err != nil {
 				return nil, fmt.Errorf("node type %s: %s", nodeType, err)
 			}
@@ -314,7 +319,7 @@ func buildStreamSetting(config *Config, nodeInfo *api.NodeInfo, nodeType string)
 		streamSetting.Security = "tls"
 		tlsSettings := &conf.TLSConfig{
 			RejectUnknownSNI: guard,
-			Certs:            []*conf.TLSCertConfig{certConfig},
+			Certs:            []*conf.TLSCertConfig{tlsCert},
 		}
 		alpn := nodeInfo.ALPN
 		if len(alpn) == 0 && (nodeType == api.NodeTypeHysteria2 || nodeType == api.NodeTypeTUIC) {
