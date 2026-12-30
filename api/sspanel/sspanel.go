@@ -21,18 +21,24 @@ import (
 
 // APIClient create an api client to the panel.
 type APIClient struct {
-	client           *resty.Client
-	APIHost          string
-	NodeID           int
-	Key              string
-	NodeType         string
-	SpeedLimit       float64
-	DeviceLimit      int
-	LocalRuleList    []api.DetectRule
-	LastReportOnline map[int]int
-	access           sync.Mutex
-	version          string
-	eTags            map[string]string
+	client   *resty.Client
+	APIHost  string
+	NodeID   int
+	Key      string
+	NodeType string
+	// configuredNodeType is the raw config.yml value; NodeType
+	// holds the resolved protocol after the first sync so
+	// Describe() reports it, while auto resolution must keep
+	// following panel sort changes.
+	configuredNodeType string
+	configuredSet      bool
+	SpeedLimit         float64
+	DeviceLimit        int
+	LocalRuleList      []api.DetectRule
+	LastReportOnline   map[int]int
+	access             sync.Mutex
+	version            string
+	eTags              map[string]string
 }
 
 // New create api instance
@@ -64,16 +70,18 @@ func New(apiConfig *api.Config) *APIClient {
 	localRuleList := readLocalRuleList(apiConfig.RuleListPath)
 
 	return &APIClient{
-		client:           client,
-		NodeID:           apiConfig.NodeID,
-		Key:              apiConfig.Key,
-		APIHost:          apiConfig.APIHost,
-		NodeType:         apiConfig.NodeType,
-		SpeedLimit:       apiConfig.SpeedLimit,
-		DeviceLimit:      apiConfig.DeviceLimit,
-		LocalRuleList:    localRuleList,
-		LastReportOnline: make(map[int]int),
-		eTags:            make(map[string]string),
+		client:             client,
+		NodeID:             apiConfig.NodeID,
+		Key:                apiConfig.Key,
+		APIHost:            apiConfig.APIHost,
+		NodeType:           apiConfig.NodeType,
+		configuredNodeType: apiConfig.NodeType,
+		configuredSet:      true,
+		SpeedLimit:         apiConfig.SpeedLimit,
+		DeviceLimit:        apiConfig.DeviceLimit,
+		LocalRuleList:      localRuleList,
+		LastReportOnline:   make(map[int]int),
+		eTags:              make(map[string]string),
 	}
 }
 
@@ -442,10 +450,28 @@ func (c *APIClient) ParseSSPanelNodeInfo(nodeInfoResponse *NodeInfoResponse) (*a
 
 	port := uint32(parsedPort)
 
-	nodeType := api.NormalizeNodeType(c.NodeType)
-	if !api.IsSupportedNodeType(nodeType) {
-		return nil, fmt.Errorf("unsupported node type: %s, only support: vmess, vless, trojan, shadowsocks, shadowsocks2022, hysteria2, tuic and anytls", c.NodeType)
+	// Local NodeType wins when set (legacy deployments); "auto"
+	// or empty resolves the protocol from the panel node sort.
+	var nodeType string
+	configured := c.configuredNodeType
+	if !c.configuredSet {
+		// Clients constructed without New() (tests) only set NodeType.
+		configured = c.NodeType
 	}
+	if api.IsAutoNodeType(configured) {
+		resolved, ok := api.NodeTypeFromSort(nodeInfoResponse.Sort)
+		if !ok {
+			return nil, fmt.Errorf("NodeType is auto but panel sort %d is unknown, only support sort 0-7 (shadowsocks, shadowsocks2022, trojan, vmess, vless, anytls, hysteria2, tuic); set NodeType in config.yml or fix the panel node type", nodeInfoResponse.Sort)
+		}
+		nodeType = resolved
+	} else {
+		nodeType = api.NormalizeNodeType(configured)
+		if !api.IsSupportedNodeType(nodeType) {
+			return nil, fmt.Errorf("unsupported node type: %s, only support: vmess, vless, trojan, shadowsocks, shadowsocks2022, hysteria2, tuic and anytls (or auto to resolve from panel sort)", configured)
+		}
+	}
+	// Keep the resolved type so Describe()/logs report it.
+	c.NodeType = nodeType
 
 	security := strings.ToLower(strings.TrimSpace(nodeConfig.Security))
 	network := strings.ToLower(strings.TrimSpace(nodeConfig.Network))
@@ -540,6 +566,17 @@ func (c *APIClient) ParseSSPanelNodeInfo(nodeInfoResponse *NodeInfoResponse) (*a
 		CongestionControl:    nodeConfig.CongestionControl,
 		ZeroRTT:              nodeConfig.ZeroRTT,
 		PaddingScheme:        nodeConfig.PaddingScheme,
+	}
+	if nodeConfig.CertConfig != nil {
+		nodeInfo.CertConfig = &api.PanelCertConfig{
+			CertMode:   strings.ToLower(strings.TrimSpace(nodeConfig.CertConfig.CertMode)),
+			CertDomain: nodeConfig.CertConfig.CertDomain,
+			CertFile:   nodeConfig.CertConfig.CertFile,
+			KeyFile:    nodeConfig.CertConfig.KeyFile,
+			Provider:   nodeConfig.CertConfig.Provider,
+			Email:      nodeConfig.CertConfig.Email,
+			DNSEnv:     nodeConfig.CertConfig.DNSEnv,
+		}
 	}
 	return nodeInfo, nil
 }
