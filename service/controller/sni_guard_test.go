@@ -31,8 +31,8 @@ func TestEffectiveSNIGuardPrecedence(t *testing.T) {
 		{"no allowed_sni, local on (cert CN/SAN whitelist)", localOn, &api.NodeInfo{}, true},
 		{"allowed_sni turns guard on despite local off", localOff, &api.NodeInfo{AllowedSNI: []string{"Node.Example.com"}}, true},
 		{"allowed_sni wins over local on", localOn, &api.NodeInfo{AllowedSNI: []string{"node.example.com"}}, true},
-		{"unset allowed_sni defaults to host whitelist", localOff, &api.NodeInfo{Host: "node.example.com"}, true},
-		{"allowed_sni off disables default guard", localOff, &api.NodeInfo{Host: "node.example.com", AllowedSNI: []string{"off"}}, false},
+		{"unset allowed_sni defaults to host whitelist", localOff, &api.NodeInfo{Host: "cdn.example.com"}, true},
+		{"allowed_sni off disables default guard", localOff, &api.NodeInfo{Host: "cdn.example.com", AllowedSNI: []string{"off"}}, false},
 		{"IP host falls back to local off", localOff, &api.NodeInfo{Host: "1.2.3.4"}, false},
 	}
 	for _, tc := range cases {
