@@ -2,6 +2,21 @@
 
 Next generation proxy server.
 
+## Install
+
+```bash
+bash <(curl -Ls https://raw.githubusercontent.com/ascccx/NeXT-Server-Xray/main/next-server.sh)
+```
+
+The script installs the latest release (amd64/arm64 auto-detected),
+creates the systemd service, and provides a menu for service control,
+node config generation, certificates, routing and DNS unlock rules.
+After install, run `n` to open the menu again.
+
+Panel `custom_config` templates: [docs/面板配置模版.md](docs/面板配置模版.md).
+Outbound templates: [docs/出站配置模版.md](docs/出站配置模版.md).
+Directory guide: [docs/目录文件说明.md](docs/目录文件说明.md).
+
 ## Core
 
 The proxy core is [wyx2685's xray-core fork](https://github.com/wyx2685/Xray-core),
