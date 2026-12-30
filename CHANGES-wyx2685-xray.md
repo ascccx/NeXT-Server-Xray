@@ -1,4 +1,4 @@
-# NeXT-Server 0.3.20 — wyx2685 xray-core upgrade
+# NeXT-Server 1.0.1 — wyx2685 xray-core upgrade
 
 ## Core pin (exact)
 
