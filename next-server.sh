@@ -1509,16 +1509,32 @@ function show_panel_templates() {
 }
 EOF
     echo -e "${YELLOW}【vless REALITY 偷证书】${NC}"
-    cat <<'EOF'
+    # 现场生成 X25519 密钥对和 shortId，私钥只填面板，不要外发
+    local reality_priv="" reality_pub="" reality_sid=""
+    if command -v openssl >/dev/null 2>&1; then
+        local tmpkey
+        tmpkey=$(mktemp)
+        if openssl genpkey -algorithm X25519 -out "$tmpkey" 2>/dev/null; then
+            reality_priv=$(openssl pkey -in "$tmpkey" -outform DER 2>/dev/null | tail -c 32 | base64 | tr '+/' '-_' | tr -d '=')
+            reality_pub=$(openssl pkey -in "$tmpkey" -pubout -outform DER 2>/dev/null | tail -c 32 | base64 | tr '+/' '-_' | tr -d '=')
+        fi
+        rm -f "$tmpkey"
+        reality_sid=$(openssl rand -hex 4 2>/dev/null)
+    fi
+    [ -z "$reality_priv" ] && reality_priv="<私钥>"
+    [ -z "$reality_pub" ] && reality_pub="<公钥>"
+    [ -z "$reality_sid" ] && reality_sid="abcd1234"
+    cat <<EOF
 {
   "offset_port_node": "443",
   "network": "tcp",
   "security": "reality",
   "flow": "xtls-rprx-vision",
-  "reality_private_key": "<私钥>",
+  "reality_private_key": "$reality_priv",
+  "reality_public_key": "$reality_pub",
   "reality_dest": "www.microsoft.com:443",
   "reality_server_names": "www.microsoft.com",
-  "reality_short_ids": "abcd1234"
+  "reality_short_ids": "$reality_sid"
 }
 EOF
     echo -e "${YELLOW}【trojan tcp+tls】${NC}"
