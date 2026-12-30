@@ -72,6 +72,21 @@ type CustomConfig struct {
 
 	// AnyTLS
 	PaddingScheme api.StringList `json:"padding_scheme"`
+
+	// CertConfig issued by the panel; when present it overrides
+	// the local CertConfig in config.yml.
+	CertConfig *PanelCertConfig `json:"cert_config"`
+}
+
+// PanelCertConfig is custom_config.cert_config.
+type PanelCertConfig struct {
+	CertMode   string            `json:"cert_mode"`
+	CertDomain string            `json:"cert_domain"`
+	CertFile   string            `json:"cert_file"`
+	KeyFile    string            `json:"key_file"`
+	Provider   string            `json:"provider"`
+	Email      string            `json:"email"`
+	DNSEnv     map[string]string `json:"dns_env"`
 }
 
 // UserResponse is the response of user
