@@ -82,6 +82,8 @@ func (c *Controller) Start() error {
 		return errors.New("server port must > 0")
 	}
 	c.nodeInfo = newNodeInfo
+	// Refresh after resolution so auto NodeType shows resolved.
+	c.clientInfo = c.apiClient.Describe()
 	c.Tag = c.buildNodeTag()
 	// Add new tag
 	err = c.addNewTag(newNodeInfo)
@@ -138,15 +140,15 @@ func (c *Controller) Start() error {
 				Execute:  c.userInfoMonitor,
 			}},
 	)
-	// Check cert service in need
-	if c.nodeInfo.EnableTLS {
-		c.tasks = append(c.tasks, periodicTask{
-			tag: "cert monitor",
-			Periodic: &task.Periodic{
-				Interval: time.Duration(c.config.UpdatePeriodic) * time.Second * 60,
-				Execute:  c.certMonitor,
-			}})
-	}
+	// Cert monitor always runs; it no-ops unless the effective
+	// (panel or local) cert config uses dns/http issuance. This
+	// also covers protocol/cert changes issued by the panel later.
+	c.tasks = append(c.tasks, periodicTask{
+		tag: "cert monitor",
+		Periodic: &task.Periodic{
+			Interval: time.Duration(c.config.UpdatePeriodic) * time.Second * 60,
+			Execute:  c.certMonitor,
+		}})
 	// Start periodic tasks
 	for i := range c.tasks {
 		log.Printf("%s Start %s periodic task", c.logPrefix(), c.tasks[i].tag)
@@ -219,6 +221,7 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 			}
 			// Add new tag
 			c.nodeInfo = newNodeInfo
+			c.clientInfo = c.apiClient.Describe()
 			c.Tag = c.buildNodeTag()
 			err = c.addNewTag(newNodeInfo)
 			if err != nil {
@@ -549,9 +552,13 @@ func (c *Controller) logPrefix() string {
 // Check Cert
 func (c *Controller) certMonitor() error {
 	if c.nodeInfo.EnableTLS {
-		switch c.config.CertConfig.CertMode {
+		certConfig := effectiveCertConfig(c.config, c.nodeInfo)
+		if certConfig == nil {
+			return nil
+		}
+		switch certConfig.CertMode {
 		case "dns", "http", "tls":
-			lego, err := mylego.New(c.config.CertConfig)
+			lego, err := mylego.New(certConfig)
 			if err != nil {
 				log.Print(err)
 			}
