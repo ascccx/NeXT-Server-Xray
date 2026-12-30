@@ -323,14 +323,14 @@ func (d *DefaultDispatcher) DispatchLink(ctx context.Context, destination net.De
 
 	sniffingRequest := content.SniffingRequest
 	if !sniffingRequest.Enabled {
-		go d.routedDispatch(ctx, outbound, destination)
+		d.routedDispatch(ctx, outbound, destination)
 	} else if _, ok := outbound.Reader.(buf.TimeoutReader); !ok {
 		// Some inbounds (e.g. hysteria2) hand over a plain buf.Reader
 		// without timeout support; sniffing needs timeout reads, so
 		// dispatch directly instead of panicking on the assertion.
-		go d.routedDispatch(ctx, outbound, destination)
+		d.routedDispatch(ctx, outbound, destination)
 	} else {
-		go func() {
+		func() {
 			cReader := &cachedReader{
 				reader: outbound.Reader.(buf.TimeoutReader),
 			}
