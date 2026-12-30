@@ -48,6 +48,9 @@ const (
 	NodeTypeHysteria2       = "hysteria2"
 	NodeTypeTUIC            = "tuic"
 	NodeTypeAnyTLS          = "anytls"
+	// NodeTypeAuto (or empty) in config.yml means the protocol is
+	// resolved from the panel node sort at sync time.
+	NodeTypeAuto = "auto"
 )
 
 type NodeInfo struct {
@@ -110,6 +113,24 @@ type NodeInfo struct {
 
 	// AnyTLS
 	PaddingScheme []string
+
+	// CertConfig is the panel-issued certificate config
+	// (custom_config.cert_config). When set it overrides the
+	// local CertConfig in config.yml; nil keeps local behavior.
+	CertConfig *PanelCertConfig
+}
+
+// PanelCertConfig mirrors custom_config.cert_config. CertMode is
+// none (backend serves no TLS, e.g. behind nginx), file, dns or
+// http (lego issuance/renewal).
+type PanelCertConfig struct {
+	CertMode   string
+	CertDomain string
+	CertFile   string
+	KeyFile    string
+	Provider   string
+	Email      string
+	DNSEnv     map[string]string
 }
 
 // NormalizeNodeType maps panel node type aliases to the canonical
@@ -190,4 +211,37 @@ type DetectRule struct {
 type DetectResult struct {
 	UID    int
 	RuleID int
+}
+
+// IsAutoNodeType reports whether the local NodeType asks for
+// panel-driven protocol resolution ("auto" or empty).
+func IsAutoNodeType(nodeType string) bool {
+	normalized := strings.ToLower(strings.TrimSpace(nodeType))
+	return normalized == "" || normalized == NodeTypeAuto
+}
+
+// NodeTypeFromSort maps the panel node sort to a node type:
+// 0=shadowsocks, 1=shadowsocks2022, 2=trojan, 3=vmess, 4=vless,
+// 5=anytls, 6=hysteria2, 7=tuic.
+func NodeTypeFromSort(sort int) (string, bool) {
+	switch sort {
+	case 0:
+		return NodeTypeShadowsocks, true
+	case 1:
+		return NodeTypeShadowsocks2022, true
+	case 2:
+		return NodeTypeTrojan, true
+	case 3:
+		return NodeTypeVMess, true
+	case 4:
+		return NodeTypeVLESS, true
+	case 5:
+		return NodeTypeAnyTLS, true
+	case 6:
+		return NodeTypeHysteria2, true
+	case 7:
+		return NodeTypeTUIC, true
+	default:
+		return "", false
+	}
 }
