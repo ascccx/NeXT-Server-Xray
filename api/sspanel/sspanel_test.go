@@ -98,7 +98,7 @@ func TestParseSNIGuardFields(t *testing.T) {
 
 	// Panels commonly emit a plain string instead of an array; both
 	// forms must parse (a string form previously panicked the node).
-	strForm := parseNode(t, "trojan", `{"offset_port_user":"52531","offset_port_node":"8888","host":"node.example.com","allowed_sni":"node.example.com","allow_insecure":"1"}`)
+	strForm := parseNode(t, "trojan", `{"offset_port_user":"10001","offset_port_node":"8443","host":"node.example.com","allowed_sni":"node.example.com","allow_insecure":"1"}`)
 	if len(strForm.AllowedSNI) != 1 || strForm.AllowedSNI[0] != "node.example.com" {
 		t.Fatalf("string allowed_sni parsed wrong: %v", strForm.AllowedSNI)
 	}
