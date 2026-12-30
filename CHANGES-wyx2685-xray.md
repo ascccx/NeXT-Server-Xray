@@ -1,0 +1,237 @@
+# NeXT-Server 0.3.20 — wyx2685 xray-core upgrade
+
+## Core pin (exact)
+
+- `github.com/xtls/xray-core v1.261031.0` =>
+  `github.com/wyx2685/xray-core v0.0.0-20261210053515-8b958a12d3cb`
+  (commit `8b958a12d3cbd4c7560c6e4bf1b352a9a82ecc7d`, fork HEAD at
+  implementation time; same pin as wyx2685/v2node)
+- `github.com/xtls/reality` =>
+  `github.com/wyx2685/REALITY v0.0.0-20261102081311-25ea3c0fa255`
+  (commit `25ea3c0fa2550b72ee2ba20fd8d70c9a6789b274`)
+- Previously: official `github.com/xtls/xray-core v1.8.24`.
+- Go directive bumped 1.26.2 -> 1.27.3 (fork requires go 1.27);
+  release workflow updated to Go 1.27; `godebug multipathtcp=0`
+  added, matching v2node.
+
+## Protocols registered (all/all.go)
+
+Mirrors the fork's `main/distro/all`, plus hysteria,
+shadowsocks_2022 and tun which the fork ships but its distro list
+omits. NeXT's own dispatcher is kept instead of `app/dispatcher`.
+
+Inbound/outbound proxies: anytls, dns, dokodemo-door, freedom,
+http, hysteria (Hysteria2), loopback, masque, shadowsocks,
+shadowsocks-2022, socks/mixed, trojan, tuic, tun, vless, vmess,
+wireguard. Outbound `blackhole`/`block` config name still works
+(the proxy package was removed upstream; infra/conf maps it).
+
+Transports: tcp/raw, websocket, httpupgrade, xhttp/splithttp,
+grpc, mkcp, hysteria, tuic, masque, xdrive, udp; security tls and
+reality. Removed legacy transports (http/h2/h3, quic,
+domainsocket, old header types) and the reverse app no longer
+exist in the fork.
+
+## Panel compatibility (SSPanel)
+
+Unchanged: API endpoints, `config.yml` fields, and node types
+`vmess`, `trojan`, `shadowsocks`, `shadowsocks2022` with existing
+`custom_config` (offset_port_node/network/security/host/path/
+method/server_key/servicename/header). Traffic, online-IP, rule
+and illegal-report flows are untouched.
+
+Per-protocol upgrade status:
+
+- VMess: fork inbound/user APIs; transports tcp/ws/grpc/
+  httpupgrade/xhttp/mkcp; security none/tls/reality. Legacy
+  http/h2/quic panel transports auto-migrate to xhttp (logged);
+  clients must switch to xhttp.
+- VLESS (new panel type): same custom_config as vmess, user UUID,
+  optional `flow` (e.g. xtls-rprx-vision), `decryption`, and
+  `security:"reality"` with optional `reality_private_key`
+  (required for reality), `reality_dest`, `reality_server_names`,
+  `reality_short_ids`, `reality_xver`, `reality_mldsa65_seed`.
+- Trojan: fork APIs; TLS by default as before, reality/none when
+  panel security says so; user password = panel UUID (fallback
+  panel passwd).
+- Shadowsocks: placeholder seed user (new core requires >=1 user
+  at build), per-account IV check (DisableIVCheck preserved),
+  xchacha20-poly1305 added, `none`/`plain` ciphers removed by core.
+- Shadowsocks2022: `shadowsocks_2022.Account{Key}` user API,
+  placeholder PSK length fixed per cipher (16B aes-128 / 32B
+  otherwise), default cipher 2022-blake3-aes-256-gcm if panel
+  omits method.
+- Hysteria2 (new panel type, alias `hy2`/`hysteria`): TLS via
+  existing CertConfig (ALPN h3), user auth = panel UUID; optional
+  `up_mbps`/`down_mbps` (brutal), `obfs`/`obfs_password`
+  (salamander finalmask).
+- TUIC (new panel type): TLS via CertConfig (ALPN h3), user
+  UUID/password = panel UUID; optional `congestion_control`,
+  `zero_rtt`.
+- AnyTLS (new panel type): TLS by default via CertConfig (or
+  reality), user password = panel UUID; optional `network`,
+  `padding_scheme`.
+- HTTP / SOCKS / mixed / dokodemo-door / wireguard / masque / tun
+  / loopback / dns / freedom / blackhole: upgraded to fork
+  versions and usable via custom_inbound.json /
+  custom_outbound.json. They are not panel node types: HTTP/SOCKS
+  in the core have static account maps with no dynamic user
+  manager or per-user traffic stats, so panel user sync cannot
+  map onto them without recreating inbounds; wireguard/masque/tun
+  need key/interface material the panel does not provide.
+
+Dispatcher adaptation to fork APIs: stats manager method,
+DomainMatcher/IP sniffing exclusions, QUIC sniffing enabled,
+HTTP sniffing context argument, removed dns.HostsLookup hook
+(hosts mapping is inside the core DNS client now). Limiter,
+device limit, audit rules and per-user traffic counters preserved.
+
+## Files changed
+
+- go.mod, go.sum (core/reality replaces, Go 1.27.3)
+- all/all.go (full protocol/transport registration)
+- api/model.go (node type constants/normalization, NodeInfo fields)
+- api/sspanel/model.go (optional custom_config fields)
+- api/sspanel/sspanel.go (parse new node types, legacy identical)
+- service/controller/inbound.go (all panel protocol builders,
+  transports, TLS/REALITY, legacy transport migration)
+- service/controller/user.go (all panel user account builders)
+- service/controller/controller.go (user dispatch for new types)
+- app/mydispatcher/{default,sniffer,fakednssniffer}.go (fork APIs)
+- release/config/config.yml.example, README.md (docs)
+- .github/workflows/release.yml (Go 1.27)
+- New tests: api/sspanel/sspanel_test.go,
+  service/controller/inbound_test.go
+
+## Verification (isolated workspace, Go 1.27.5 toolchain)
+
+- `gofmt -w .` clean
+- `go mod tidy` OK
+- `go vet ./...` OK
+- `go test ./...` OK (new tests: legacy + new panel parsing,
+  inbound builders for vmess/vless/trojan/ss/ss2022/hysteria2/
+  tuic/anytls incl. REALITY and legacy-http->xhttp migration,
+  custom inbound/outbound protocol registration, user builders)
+- `go build ./...` OK; binary built and `version`/`--help` run OK
+  (109 MB binary, not included in the source package)
+
+## Limitations
+
+- No live panel test (no panel credentials): compatibility is
+  verified at config/unit level only.
+- Server was not installed or run; no listener was started.
+- Hysteria2/TUIC/AnyTLS/Trojan TLS nodes need a working
+  CertConfig (CertMode none disables TLS, as before, and those
+  protocols will not be usable by real clients without TLS).
+- Clients on removed transports/ciphers (http/h2/quic transport,
+  ss none/plain) must be updated.
+
+## Update: strict SNI guard (panel allowed_sni whitelist)
+
+Panel `custom_config` has one SNI field: `allowed_sni`.
+Final semantics — where does the whitelist come from:
+
+- `allowed_sni` (list of hostnames / `*.example.com` wildcards)
+  non-empty: guard ON, whitelist = those names, wins over the
+  local switch below.
+- `allowed_sni` empty + local `CertConfig.RejectUnknownSni: true`
+  (config.yml, default off): guard ON, cert CN/SAN is the
+  implicit whitelist.
+- Neither: guard off, historical behaviour. Guard on rejects
+  empty SNI. TLS panel nodes only (vmess/vless/trojan/hysteria2/
+  tuic/anytls), not REALITY; `allowed_sni` on a non-TLS node is
+  a startup error.
+
+Enforcement: stock Xray matches SNI against leaf CN/SAN.
+CA-issued cert covering every allowed name is used as-is (other
+SAN names still pass — stock limitation, narrower whitelist
+cannot narrow a CA cert); CA cert missing allowed names is a
+startup error naming them. Self-signed cert (subject == issuer,
+own signature verifies) is re-issued in memory with SAN exactly
+= `allowed_sni`, same key and validity window, served inline;
+cert/key files untouched, but the fingerprint changes, so
+pinning clients must re-pin or skip verification. This covers
+the usual self-signed setup where SAN != node domain.
+
+Files: api/sni.go (new, whitelist validation/normalization),
+api/model.go, api/sspanel/{model,sspanel}.go,
+service/controller/inbound.go, service/controller/sni_guard.go
+(new), tests api/sspanel/sspanel_test.go +
+service/controller/sni_guard_test.go (self-signed
+re-issue/narrowing, CA covered/uncovered, invalid entries,
+non-TLS rejection), release/config/config.yml.example,
+README.md.
+
+Verification: gofmt, `go vet ./...`, `go test ./...`,
+`go build ./...` all pass in the isolated workspace. Server not
+installed or run; no live panel test.
+
+## Deployment fix (2026-12-30)
+
+- `app/mydispatcher`: FakeDNS is now an optional feature
+  (`core.OptionalFeatures`, as upstream), instead of a required one.
+  Requiring it left a pending resolution and `core.New` failed with
+  "not all dependencies are resolved" when no FakeDNS app is configured.
+  Regression test: `panel/panel_test.go` (`TestLoadCoreCreatesInstance`).
+- Migration note: the fork kernel removed the SOCKS/HTTP/Shadowsocks/
+  Trojan outbound `settings.servers` nested format; use flat `settings`
+  (`address`, `port`, `user`, `pass`, ... directly in `settings`).
+
+## Panel string-list fields (2026-12-31)
+
+- `allowed_sni` (and `alpn`, `reality_server_names`,
+  `reality_short_ids`, `padding_scheme`) now accept either an array
+  (`["node.example.com"]`) or a plain string like `host`
+  (`"node.example.com"`, comma/semicolon separated for several).
+  The string form previously failed to unmarshal and panicked the node.
+
+## Default SNI whitelist = node domain (2026-12-31)
+
+- TLS panel nodes now enable the SNI guard by default with the
+  whitelist taken from the panel `host`; `allowed_sni` no longer
+  needs to be filled in. Set `"allowed_sni": "off"` to disable, or
+  a name/list to override. If a CA certificate cannot cover the
+  host, the default guard logs a warning and the node serves
+  without it instead of failing.
+
+## SNI guard never crashes the service (2026-12-31)
+
+- If the certificate cannot cover the whitelist (default host or
+  hand-filled `allowed_sni`), that node now logs a warning and
+  serves without the guard instead of failing inbound build, which
+  previously panicked the whole service at startup. Whitelisting
+  only one of several domains therefore cannot stop the service;
+  clients using the other SNI on that node are rejected at
+  handshake unless both names are listed (`"a.com,b.com"`).
+- Same for every whitelist problem: malformed entries, whitelist
+  on a non-TLS node, or CertMode none now only log a warning and
+  disable/ignore the guard for that node. Whatever allowed_sni
+  contains, the service starts; at most that node's clients are
+  rejected at handshake.
+
+## Deprecated config fields migrated (2026-12-31)
+
+Audited against the fork's deprecation warnings and Xray docs:
+- Freedom outbound: strategy now generated as
+  `streamSettings.sockopt.domainStrategy`; legacy
+  `settings.domainStrategy`/`targetStrategy` no longer emitted.
+- WebSocket inbound: host now uses the independent `host` field
+  instead of `headers.Host`.
+- Example `custom_outbound.json`: IPv6 freedom uses sockopt;
+  `blackhole` block outbound replaced by freedom with a blocking
+  `firewall` rule.
+- Remaining warnings are non-removal protocol notices (VMess /
+  Trojan / Shadowsocks / gRPC / WebSocket / HTTPUpgrade), which
+  are panel protocol choices, not config fields.
+
+## trusted_x_forwarded_for panel field (2026-12-31)
+
+- Panel `custom_config` accepts
+  `"trusted_x_forwarded_for": "cloudflare"` (expands to the
+  `CF-Connecting-IP` header name) or a comma separated list of
+  trusted header names, wired to
+  `streamSettings.sockopt.trustedXForwardedFor`: in this core the
+  list holds header names, and when one is present the first
+  X-Forwarded-For address becomes the client IP, so nodes behind
+  a CDN report the real client IP instead of the CDN edge IP.
+  Invalid entries warn and are skipped.
