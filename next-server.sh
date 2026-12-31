@@ -89,13 +89,13 @@ function show_menu() {
     echo -e "${GREEN}11${NC}. 生成路由规则"
     echo -e "${GREEN}12${NC}. 生成节点配置"
     echo -e "${GREEN}13${NC}. 生成DNS解锁配置"
-    echo -e "${GREEN}18${NC}. 面板 custom_config 模版（8种协议）"
+    echo -e "${GREEN}14${NC}. 面板 custom_config 模版（8种协议）"
     echo "----------------------------"
     echo -e "${YELLOW}【节点管理】${NC}"
-    echo -e "${GREEN}14${NC}. 查看节点"
-    echo -e "${GREEN}15${NC}. 添加节点"
-    echo -e "${GREEN}16${NC}. 删除节点"
-    echo -e "${GREEN}17${NC}. 切换节点类型"
+    echo -e "${GREEN}15${NC}. 查看节点"
+    echo -e "${GREEN}16${NC}. 添加节点"
+    echo -e "${GREEN}17${NC}. 删除节点"
+    echo -e "${GREEN}18${NC}. 切换节点类型"
     echo "----------------------------"
     echo -e "${GREEN}0${NC}. 退出脚本"
 }
@@ -2038,19 +2038,19 @@ while true; do
             generate_dns_unlock_config
             ;;
         14)
-            view_nodes
+            show_panel_templates
             ;;
         15)
-            add_node
+            view_nodes
             ;;
         16)
-            delete_node
+            add_node
             ;;
         17)
-            switch_node_type
+            delete_node
             ;;
         18)
-            show_panel_templates
+            switch_node_type
             ;;
         0)
             echo -e "${GREEN}👋 再见！${NC}"
