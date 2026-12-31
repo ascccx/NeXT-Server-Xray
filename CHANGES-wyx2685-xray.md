@@ -270,3 +270,5 @@ Audited against the fork's deprecation warnings and Xray docs:
   (inbound, users, limiter, rules) without a restart. Disabling a
   running node takes only that node offline; re-enabling restores it.
 - Real errors (network, bad config) still fail startup as before.
+
+- SS cipher: node method wins over per-user method (server + subscription agree).
