@@ -70,44 +70,78 @@ func New(server *core.Instance, api api.API, config *Config, panelType string) *
 	return controller
 }
 
+// isNodeUnavailable reports panel states where the node exists in
+// local config but must not serve: hidden/disabled, deleted, or out
+// of bandwidth. These must never take the whole service down; the
+// node waits in periodic monitors and comes up when re-enabled.
+func isNodeUnavailable(err error) bool {
+	return errors.Is(err, api.ErrNodeNotEnabled) ||
+		errors.Is(err, api.ErrNodeNotFound) ||
+		errors.Is(err, api.ErrNodeOutOfBandwidth)
+}
+
 // Start implement the Start() function of the service interface
 func (c *Controller) Start() error {
 	c.clientInfo = c.apiClient.Describe()
-	// Fetch Node Info
+	if c.config.AutoSpeedLimitConfig == nil {
+		c.config.AutoSpeedLimitConfig = &AutoSpeedLimitConfig{0, 0, 0, 0}
+	}
+	if c.config.AutoSpeedLimitConfig.Limit > 0 {
+		c.limitedUsers = make(map[api.UserInfo]LimitInfo)
+		c.warnedUsers = make(map[api.UserInfo]int)
+	}
+	empty := []api.UserInfo{}
+	c.userList = &empty
 	newNodeInfo, err := c.apiClient.GetNodeInfo()
 	if err != nil {
+		if isNodeUnavailable(err) {
+			log.Printf("%s node unavailable at startup (%s); waiting for panel to enable it", c.logPrefix(), err)
+			c.startTasks()
+			return nil
+		}
 		return err
 	}
+	if err := c.bringUpNode(newNodeInfo); err != nil {
+		return err
+	}
+	c.startTasks()
+	return nil
+}
+
+// bringUpNode creates inbound/outbound, users, limiter and rules for
+// a node that just became available (startup or re-enabled).
+func (c *Controller) bringUpNode(newNodeInfo *api.NodeInfo) error {
 	if newNodeInfo.Port == 0 {
 		return errors.New("server port must > 0")
 	}
 	c.nodeInfo = newNodeInfo
-	// Refresh after resolution so auto NodeType shows resolved.
 	c.clientInfo = c.apiClient.Describe()
 	c.Tag = c.buildNodeTag()
-	// Add new tag
-	err = c.addNewTag(newNodeInfo)
-	if err != nil {
-		log.Panic(err)
+	if err := c.addNewTag(newNodeInfo); err != nil {
+		c.nodeInfo = nil
+		c.Tag = ""
 		return err
 	}
-	// Update user
 	userInfo, err := c.apiClient.GetUserList()
 	if err != nil {
+		if isNodeUnavailable(err) {
+			_ = c.removeOldTag(c.Tag)
+			c.nodeInfo = nil
+			c.Tag = ""
+			empty := []api.UserInfo{}
+			c.userList = &empty
+			log.Printf("%s node unavailable while starting (%s); waiting", c.logPrefix(), err)
+			return nil
+		}
 		return err
 	}
-	// Sync controller userList
 	c.userList = userInfo
-
-	err = c.addNewUser(userInfo, newNodeInfo)
-	if err != nil {
+	if err := c.addNewUser(userInfo, newNodeInfo); err != nil {
 		return err
 	}
-	// Add Limiter
 	if err := c.AddInboundLimiter(c.Tag, newNodeInfo.SpeedLimit, userInfo); err != nil {
 		log.Print(err)
 	}
-	// Add Rule Manager
 	if !c.config.DisableGetRule {
 		if ruleList, err := c.apiClient.GetNodeRule(); err != nil {
 			log.Printf("Get rule list filed: %s", err)
@@ -117,15 +151,31 @@ func (c *Controller) Start() error {
 			}
 		}
 	}
-	// Init AutoSpeedLimitConfig
-	if c.config.AutoSpeedLimitConfig == nil {
-		c.config.AutoSpeedLimitConfig = &AutoSpeedLimitConfig{0, 0, 0, 0}
+	return nil
+}
+
+// tearDownNode removes inbound/outbound/limiter and clears users when
+// the panel disables/hides the node; monitors keep running.
+func (c *Controller) tearDownNode(reason error) {
+	if c.nodeInfo == nil {
+		return
 	}
-	if c.config.AutoSpeedLimitConfig.Limit > 0 {
-		c.limitedUsers = make(map[api.UserInfo]LimitInfo)
-		c.warnedUsers = make(map[api.UserInfo]int)
+	log.Printf("%s node unavailable (%s); taking node offline, service keeps running", c.logPrefix(), reason)
+	if c.Tag != "" {
+		if err := c.removeOldTag(c.Tag); err != nil {
+			log.Print(err)
+		}
+		if err := c.DeleteInboundLimiter(c.Tag); err != nil {
+			log.Print(err)
+		}
 	}
-	// Add periodic tasks
+	c.nodeInfo = nil
+	c.Tag = ""
+	empty := []api.UserInfo{}
+	c.userList = &empty
+}
+
+func (c *Controller) startTasks() {
 	c.tasks = append(c.tasks,
 		periodicTask{
 			tag: "node monitor",
@@ -140,22 +190,16 @@ func (c *Controller) Start() error {
 				Execute:  c.userInfoMonitor,
 			}},
 	)
-	// Cert monitor always runs; it no-ops unless the effective
-	// (panel or local) cert config uses dns/http issuance. This
-	// also covers protocol/cert changes issued by the panel later.
 	c.tasks = append(c.tasks, periodicTask{
 		tag: "cert monitor",
 		Periodic: &task.Periodic{
 			Interval: time.Duration(c.config.UpdatePeriodic) * time.Second * 60,
 			Execute:  c.certMonitor,
 		}})
-	// Start periodic tasks
 	for i := range c.tasks {
 		log.Printf("%s Start %s periodic task", c.logPrefix(), c.tasks[i].tag)
 		go c.tasks[i].Start()
 	}
-
-	return nil
 }
 
 // Close implement the Close() function of the service interface
@@ -172,22 +216,32 @@ func (c *Controller) Close() error {
 }
 
 func (c *Controller) nodeInfoMonitor() (err error) {
-	// delay to start
 	if time.Since(c.startAt) < time.Duration(c.config.UpdatePeriodic)*time.Second {
 		return nil
 	}
-	// First fetch Node Info
 	var nodeInfoChanged = true
 	newNodeInfo, err := c.apiClient.GetNodeInfo()
 	if err != nil {
 		switch {
-		case errors.Is(err, api.ErrNodeNotModified), errors.Is(err, api.ErrNodeNotFound), errors.Is(err, api.ErrNodeNotEnabled):
+		case isNodeUnavailable(err):
+			c.tearDownNode(err)
+			return nil
+		case errors.Is(err, api.ErrNodeNotModified):
+			if c.nodeInfo == nil {
+				return nil
+			}
 			nodeInfoChanged = false
 			newNodeInfo = c.nodeInfo
 		default:
 			log.Print(err)
 			return nil
 		}
+	}
+	if c.nodeInfo == nil {
+		if err := c.bringUpNode(newNodeInfo); err != nil {
+			log.Print(err)
+		}
+		return nil
 	}
 
 	if newNodeInfo.Port == 0 {
@@ -198,9 +252,9 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 	newUserInfo, err := c.apiClient.GetUserList()
 	if err != nil {
 		switch {
-		case errors.Is(err, api.ErrNodeNotFound), errors.Is(err, api.ErrNodeNotEnabled), errors.Is(err, api.ErrNodeOutOfBandwidth):
-			// Clear users when server enters shutdown mode
-			newUserInfo = &[]api.UserInfo{}
+		case isNodeUnavailable(err):
+			c.tearDownNode(err)
+			return nil
 		case errors.Is(err, api.ErrUserNotModified):
 			usersChanged = false
 			newUserInfo = c.userList
@@ -375,6 +429,12 @@ func (c *Controller) addNewUser(userInfo *[]api.UserInfo, nodeInfo *api.NodeInfo
 }
 
 func compareUserList(old, new *[]api.UserInfo) (deleted, added []api.UserInfo) {
+	if old == nil {
+		old = &[]api.UserInfo{}
+	}
+	if new == nil {
+		new = &[]api.UserInfo{}
+	}
 	mSrc := make(map[api.UserInfo]byte) // 按源数组建索引
 	mAll := make(map[api.UserInfo]byte) // 源+目所有元素建索引
 
@@ -424,6 +484,9 @@ func limitUser(c *Controller, user api.UserInfo, silentUsers *[]api.UserInfo) {
 }
 
 func (c *Controller) userInfoMonitor() (err error) {
+	if c.nodeInfo == nil || c.userList == nil {
+		return nil
+	}
 	// delay to start
 	if time.Since(c.startAt) < time.Duration(c.config.UpdatePeriodic)*time.Second {
 		return nil
@@ -546,12 +609,15 @@ func (c *Controller) buildNodeTag() string {
 }
 
 func (c *Controller) logPrefix() string {
+	if c.nodeInfo == nil {
+		return fmt.Sprintf("[%s] %s(ID=%d)", c.clientInfo.APIHost, c.clientInfo.NodeType, c.clientInfo.NodeID)
+	}
 	return fmt.Sprintf("[%s] %s(ID=%d)", c.clientInfo.APIHost, c.nodeInfo.NodeType, c.nodeInfo.NodeID)
 }
 
 // Check Cert
 func (c *Controller) certMonitor() error {
-	if c.nodeInfo.EnableTLS {
+	if c.nodeInfo != nil && c.nodeInfo.EnableTLS {
 		certConfig := effectiveCertConfig(c.config, c.nodeInfo)
 		if certConfig == nil {
 			return nil
