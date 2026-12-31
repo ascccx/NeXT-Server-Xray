@@ -257,3 +257,16 @@ Audited against the fork's deprecation warnings and Xray docs:
   failure) works the same with panel-issued certificates.
 - Minimal node entry is now just ApiHost/ApiKey/NodeID with
   `NodeType: auto` and no CertConfig.
+
+## Disabled/hidden panel node no longer crashes the service
+
+- A node hidden/disabled in the panel (or deleted / out of bandwidth)
+  at startup previously made `Panel Start failed: node not enabled`
+  panic and restart-loop the whole service, taking every other node
+  down with it.
+- Now such a node logs a warning, skips inbound creation, and keeps
+  its node/user/cert monitors running; other nodes start normally.
+  When the panel re-enables it, the monitor brings it up fully
+  (inbound, users, limiter, rules) without a restart. Disabling a
+  running node takes only that node offline; re-enabling restores it.
+- Real errors (network, bad config) still fail startup as before.
