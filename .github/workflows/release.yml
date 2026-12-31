@@ -117,3 +117,4 @@ jobs:
           file: ./next-server-${{ steps.get_filename.outputs.ASSET_NAME }}.zip*
           tag: ${{ github.ref }}
           file_glob: true
+          overwrite: true
