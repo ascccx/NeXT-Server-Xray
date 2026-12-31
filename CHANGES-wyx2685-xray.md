@@ -1,6 +1,8 @@
-# NeXT-Server 0.3.20 — wyx2685 xray-core upgrade
+# 变更记录
 
-## Core pin (exact)
+自 0.3.20 起的内核升级与功能变更。事实记录，倒序追加见文末各节。
+
+## 内核锁定版本
 
 - `github.com/xtls/xray-core v1.261031.0` =>
   `github.com/wyx2685/xray-core v0.0.0-20261210053515-8b958a12d3cb`
@@ -14,7 +16,7 @@
   release workflow updated to Go 1.27; `godebug multipathtcp=0`
   added, matching v2node.
 
-## Protocols registered (all/all.go)
+## 协议注册（all/all.go）
 
 Mirrors the fork's `main/distro/all`, plus hysteria,
 shadowsocks_2022 and tun which the fork ships but its distro list
@@ -32,7 +34,7 @@ reality. Removed legacy transports (http/h2/h3, quic,
 domainsocket, old header types) and the reverse app no longer
 exist in the fork.
 
-## Panel compatibility (SSPanel)
+## 面板兼容性
 
 Unchanged: API endpoints, `config.yml` fields, and node types
 `vmess`, `trojan`, `shadowsocks`, `shadowsocks2022` with existing
@@ -86,7 +88,7 @@ HTTP sniffing context argument, removed dns.HostsLookup hook
 (hosts mapping is inside the core DNS client now). Limiter,
 device limit, audit rules and per-user traffic counters preserved.
 
-## Files changed
+## 变更文件
 
 - go.mod, go.sum (core/reality replaces, Go 1.27.3)
 - all/all.go (full protocol/transport registration)
@@ -103,7 +105,7 @@ device limit, audit rules and per-user traffic counters preserved.
 - New tests: api/sspanel/sspanel_test.go,
   service/controller/inbound_test.go
 
-## Verification (isolated workspace, Go 1.27.5 toolchain)
+## 验证
 
 - `gofmt -w .` clean
 - `go mod tidy` OK
@@ -115,7 +117,7 @@ device limit, audit rules and per-user traffic counters preserved.
 - `go build ./...` OK; binary built and `version`/`--help` run OK
   (109 MB binary, not included in the source package)
 
-## Limitations
+## 已知限制
 
 - No live panel test (no panel credentials): compatibility is
   verified at config/unit level only.
