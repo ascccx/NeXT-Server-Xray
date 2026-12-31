@@ -1606,8 +1606,38 @@ EOF
   ]
 }
 EOF
+    echo -e "${YELLOW}【nginx 分流（WS 节点后端 cert_mode none 时用）】${NC}"
+    echo "保存为 /etc/nginx/sites-enabled/node.example.com，改域名和后端端口后 nginx -t && systemctl reload nginx"
+    cat <<'EOF'
+server {
+    listen 443 ssl;
+    server_name node.example.com;
+    ssl_certificate /etc/letsencrypt/live/node.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/node.example.com/privkey.pem;
+
+    location /api/v1/stream {
+        proxy_pass http://127.0.0.1:10001;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+}
+EOF
+    echo "同一域名同一路径只能分流给一个节点，多个 WS 节点用不同路径各加一个 location。"
     echo ""
-    echo "完整模版见仓库 docs/面板配置模版.md"
+    echo "完整模版见仓库 docs/面板配置模版.md 和 docs/面板与服务端配置对照.md"
 }
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
