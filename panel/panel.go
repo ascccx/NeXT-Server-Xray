@@ -2,6 +2,7 @@ package panel
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"sync"
@@ -204,6 +205,10 @@ func (p *Panel) Start() {
 	for _, s := range p.Service {
 		err := s.Start()
 		if err != nil {
+			if errors.Is(err, api.ErrNodeNotEnabled) || errors.Is(err, api.ErrNodeNotFound) || errors.Is(err, api.ErrNodeOutOfBandwidth) {
+				log.Printf("Panel node unavailable, skipped: %s", err)
+				continue
+			}
 			log.Panicf("Panel Start failed: %s", err)
 		}
 	}
