@@ -110,6 +110,19 @@ function download_and_install() {
     echo -e "${BLUE}正在创建安装目录...${NC}"
     mkdir -p "$INSTALL_DIR"
 
+    # 更新前备份旧二进制和配置（带时间戳），启动失败自动回滚
+    local backup_ts backup_bin=""
+    backup_ts=$(date +%Y%m%d-%H%M%S)
+    if [ -f "$INSTALL_DIR/next-server" ]; then
+        backup_bin="$INSTALL_DIR/next-server.bak-$backup_ts"
+        cp -a "$INSTALL_DIR/next-server" "$backup_bin"
+        echo -e "${YELLOW}已备份旧二进制: $backup_bin${NC}"
+    fi
+    if [ -f "$INSTALL_DIR/config.yml" ]; then
+        cp -a "$INSTALL_DIR/config.yml" "$INSTALL_DIR/config.yml.bak-$backup_ts"
+        echo -e "${YELLOW}已备份配置: $INSTALL_DIR/config.yml.bak-$backup_ts${NC}"
+    fi
+
     CONFIG_FILES=("config.yml" "custom_inbound.json" "custom_outbound.json" "dns.json" "geoip.dat" "geosite.dat" "next-server" "route.json" "rulelist")
     MISSING_FILES=()
 
@@ -135,9 +148,36 @@ function download_and_install() {
 
     chmod +x "$INSTALL_DIR/next-server"
 
+    # 关键端口占用检查（443/80 被其它程序占用时提示）
+    for port in 443 80; do
+        if command -v ss >/dev/null 2>&1; then
+            local holder
+            holder=$(ss -tlnp 2>/dev/null | awk -v p=":$port" '$4 ~ p"$" {print $6}' | head -1)
+            if [ -n "$holder" ] && ! echo "$holder" | grep -q next-server; then
+                echo -e "${YELLOW}⚠️  端口 $port 已被占用: $holder，节点用此端口会启动失败${NC}"
+            fi
+        fi
+    done
+
     if [ -f "$SERVICE_FILE" ]; then
         echo -e "${YELLOW}服务已存在，正在重启...${NC}"
         sudo systemctl restart next-server
+        sleep 3
+        if ! sudo systemctl is-active --quiet next-server; then
+            echo -e "${RED}❌ 新版启动失败，自动回滚旧二进制...${NC}"
+            if [ -n "$backup_bin" ] && [ -f "$backup_bin" ]; then
+                cp -a "$backup_bin" "$INSTALL_DIR/next-server"
+                chmod +x "$INSTALL_DIR/next-server"
+                sudo systemctl restart next-server
+                sleep 3
+                if sudo systemctl is-active --quiet next-server; then
+                    echo -e "${GREEN}✅ 已回滚并恢复运行${NC}"
+                else
+                    echo -e "${RED}❌ 回滚后仍未启动，请看日志: journalctl -u next-server -n 50${NC}"
+                fi
+            fi
+            return 1
+        fi
     else
         echo -e "${BLUE}正在创建系统服务...${NC}"
         cat <<EOF | sudo tee "$SERVICE_FILE" > /dev/null
@@ -169,6 +209,17 @@ EOF
         sudo systemctl daemon-reload
         sudo systemctl enable next-server
         sudo systemctl start next-server
+        sleep 3
+        if ! sudo systemctl is-active --quiet next-server; then
+            echo -e "${RED}❌ 服务启动失败，请看日志: journalctl -u next-server -n 50${NC}"
+            if [ -n "$backup_bin" ] && [ -f "$backup_bin" ]; then
+                cp -a "$backup_bin" "$INSTALL_DIR/next-server"
+                chmod +x "$INSTALL_DIR/next-server"
+                sudo systemctl restart next-server
+                echo -e "${YELLOW}已回滚旧二进制并重启${NC}"
+            fi
+            return 1
+        fi
     fi
 
     echo -e "${GREEN}✅ NeXT-Server 安装完成${NC}"
@@ -615,7 +666,7 @@ $dnsenv_config"
       ApiHost: "$api_host"
       ApiKey: "$api_key"
       NodeID: $node_id
-      NodeType: $node_type
+      NodeType: auto
       Timeout: 30
       SpeedLimit: 0
       DeviceLimit: 0
@@ -813,7 +864,7 @@ $dnsenv_config"
       ApiHost: "$api_host"
       ApiKey: "$api_key"
       NodeID: $node_id
-      NodeType: $node_type
+      NodeType: auto
       Timeout: 30
       SpeedLimit: 0
       DeviceLimit: 0
@@ -1053,13 +1104,13 @@ for start, end in reversed(blocks):
     for idx, line in enumerate(block):
         if re.match(r'\s*NodeType:\s*', line):
             indent = re.match(r'^(\s*)', line).group(1)
-            block[idx] = f'{indent}NodeType: {new_type}'
+            block[idx] = f'{indent}NodeType: auto'
             break
     else:
         for idx, line in enumerate(block):
             if re.match(r'\s*NodeID:\s*', line):
                 indent = re.match(r'^(\s*)', line).group(1)
-                block.insert(idx + 1, f'{indent}NodeType: {new_type}')
+                block.insert(idx + 1, f'{indent}NodeType: auto')
                 break
     cleaned = []
     skip = False
@@ -1505,6 +1556,15 @@ function show_panel_templates() {
     "headers": {
       "Host": "node.example.com"
     }
+  },
+  "cert_config": {
+    "cert_mode": "dns",
+    "cert_domain": "node.example.com",
+    "provider": "cloudflare",
+    "email": "admin@example.com",
+    "dns_env": {
+      "CLOUDFLARE_DNS_API_TOKEN": "<token>"
+    }
   }
 }
 EOF
@@ -1541,7 +1601,16 @@ EOF
     cat <<'EOF'
 {
   "offset_port_node": "443",
-  "host": "node.example.com"
+  "host": "node.example.com",
+  "cert_config": {
+    "cert_mode": "dns",
+    "cert_domain": "node.example.com",
+    "provider": "cloudflare",
+    "email": "admin@example.com",
+    "dns_env": {
+      "CLOUDFLARE_DNS_API_TOKEN": "<token>"
+    }
+  }
 }
 EOF
     echo -e "${YELLOW}【trojan ws 过 Cloudflare CDN 拿真实IP】${NC}"
@@ -1549,13 +1618,23 @@ EOF
 {
   "offset_port_node": "10006",
   "network": "ws",
-  "security": "none",
+  "security": "tls",
   "host": "node.example.com",
   "path": "/ws",
-  "trusted_x_forwarded_for": "cloudflare"
+  "trusted_x_forwarded_for": "cloudflare",
+  "cert_config": {
+    "cert_mode": "dns",
+    "cert_domain": "node.example.com",
+    "provider": "cloudflare",
+    "email": "admin@example.com",
+    "dns_env": {
+      "CLOUDFLARE_DNS_API_TOKEN": "<token>"
+    }
+  }
 }
 EOF
     echo -e "${YELLOW}【shadowsocks】${NC}"
+    echo "method 按节点配置下发，所有用户统一用这个加密。"
     cat <<'EOF'
 {
   "offset_port_node": "10004",
@@ -1575,8 +1654,15 @@ EOF
 {
   "offset_port_node": "443",
   "host": "node.example.com",
-  "up_mbps": 100,
-  "down_mbps": 200
+  "cert_config": {
+    "cert_mode": "dns",
+    "cert_domain": "node.example.com",
+    "provider": "cloudflare",
+    "email": "admin@example.com",
+    "dns_env": {
+      "CLOUDFLARE_DNS_API_TOKEN": "<token>"
+    }
+  }
 }
 EOF
     echo -e "${YELLOW}【tuic】${NC}"
@@ -1585,7 +1671,16 @@ EOF
   "offset_port_node": "443",
   "host": "node.example.com",
   "congestion_control": "bbr",
-  "zero_rtt": true
+  "zero_rtt": true,
+  "cert_config": {
+    "cert_mode": "dns",
+    "cert_domain": "node.example.com",
+    "provider": "cloudflare",
+    "email": "admin@example.com",
+    "dns_env": {
+      "CLOUDFLARE_DNS_API_TOKEN": "<token>"
+    }
+  }
 }
 EOF
     echo -e "${YELLOW}【anytls】${NC}"
@@ -1603,39 +1698,18 @@ EOF
     "5=500-1000",
     "6=500-1000",
     "7=500-1000"
-  ]
+  ],
+  "cert_config": {
+    "cert_mode": "dns",
+    "cert_domain": "node.example.com",
+    "provider": "cloudflare",
+    "email": "admin@example.com",
+    "dns_env": {
+      "CLOUDFLARE_DNS_API_TOKEN": "<token>"
+    }
+  }
 }
 EOF
-    echo -e "${YELLOW}【nginx 分流（WS 节点后端 cert_mode none 时用）】${NC}"
-    echo "保存为 /etc/nginx/sites-enabled/node.example.com，改域名和后端端口后 nginx -t && systemctl reload nginx"
-    cat <<'EOF'
-server {
-    listen 443 ssl;
-    server_name node.example.com;
-    ssl_certificate /etc/letsencrypt/live/node.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/node.example.com/privkey.pem;
-
-    location /api/v1/stream {
-        proxy_pass http://127.0.0.1:10001;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_read_timeout 300s;
-        proxy_send_timeout 300s;
-    }
-
-    location / {
-        proxy_pass http://127.0.0.1:8080;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-    }
-}
-EOF
-    echo "同一域名同一路径只能分流给一个节点，多个 WS 节点用不同路径各加一个 location。"
     echo -e "${YELLOW}【http/socks5 入站 custom_inbound.json】${NC}"
     echo "保存为 /etc/next-server/custom_inbound.json，config.yml 的 InboundConfigPath 指向它，重启生效"
     cat <<'EOF'
@@ -1681,7 +1755,7 @@ EOF
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 while true; do
     show_menu
-    read -p "请选择操作 [0-17]: " choice
+    read -p "请选择操作 [0-18]: " choice
     case $choice in
         1)
             download_and_install
