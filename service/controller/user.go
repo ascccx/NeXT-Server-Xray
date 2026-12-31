@@ -77,12 +77,18 @@ func (c *Controller) buildTrojanUser(userInfo *[]api.UserInfo) (users []*protoco
 func (c *Controller) buildSSUser(userInfo *[]api.UserInfo) (users []*protocol.User) {
 	users = make([]*protocol.User, len(*userInfo))
 	for i, user := range *userInfo {
+		// Node-configured method wins so subscription and server agree;
+		// fall back to the per-user method when the node sets none.
+		method := user.Method
+		if c.nodeInfo != nil && c.nodeInfo.CipherMethod != "" {
+			method = c.nodeInfo.CipherMethod
+		}
 		users[i] = &protocol.User{
 			Level: 0,
 			Email: c.buildUserTag(&user),
 			Account: serial.ToTypedMessage(&shadowsocks.Account{
 				Password:   user.Passwd,
-				CipherType: cipherFromString(user.Method),
+				CipherType: cipherFromString(method),
 				// IV check moved from the inbound settings to the
 				// per-account flag in the upgraded core.
 				IvCheck: c.config == nil || !c.config.DisableIVCheck,
