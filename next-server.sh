@@ -1636,7 +1636,7 @@ server {
 }
 EOF
     echo "同一域名同一路径只能分流给一个节点，多个 WS 节点用不同路径各加一个 location。"
-    echo -e "${YELLOW}【链式入站 custom_inbound.json（给其他机器出站用）】${NC}"
+    echo -e "${YELLOW}【http/socks5 入站 custom_inbound.json】${NC}"
     echo "保存为 /etc/next-server/custom_inbound.json，config.yml 的 InboundConfigPath 指向它，重启生效"
     cat <<'EOF'
 [
