@@ -1752,7 +1752,7 @@ EOF
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-# 非交互快捷部署: deploy --panel <url> --key <ApiKey> --node <ID> [--node <ID2> ...]
+# 非交互快捷部署: deploy <节点ID> <面板地址> <ApiKey>（也支持 --panel/--key/--node）
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 function deploy_noninteractive() {
     local panel="" api_key=""
@@ -1762,12 +1762,14 @@ function deploy_noninteractive() {
             --panel) panel="$2"; shift 2 ;;
             --key)   api_key="$2"; shift 2 ;;
             --node)  node_ids+=("$2"); shift 2 ;;
-            *) echo -e "${RED}❌ 未知参数: $1${NC}"; echo "用法: bash next-server.sh deploy --panel https://panel.example.com --key <ApiKey> --node <ID> [--node <ID2> ...]"; return 1 ;;
+            [0-9]*)  node_ids+=("$1"); shift ;;
+            http://*|https://*) panel="$1"; shift ;;
+            *) if [ -z "$api_key" ]; then api_key="$1"; shift; else echo -e "${RED}❌ 未知参数: $1${NC}"; echo "用法: bash next-server.sh deploy <节点ID> <面板地址> <ApiKey>"; return 1; fi ;;
         esac
     done
     if [ -z "$panel" ] || [ -z "$api_key" ] || [ "${#node_ids[@]}" -eq 0 ]; then
         echo -e "${RED}❌ --panel、--key、--node 均为必填${NC}"
-        echo "用法: bash next-server.sh deploy --panel https://panel.example.com --key <ApiKey> --node <ID> [--node <ID2> ...]"
+        echo "用法: bash next-server.sh deploy <节点ID> <面板地址> <ApiKey>"
         return 1
     fi
     local id
