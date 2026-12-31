@@ -47,6 +47,14 @@ bash <(curl -Ls https://raw.githubusercontent.com/ascccx/NeXT-Server-Xray/main/n
 
 脚本自动识别 amd64/arm64、拉取最新 Release、生成 systemd unit。菜单 18 是面板 `custom_config` 模板（含 REALITY 密钥对自动生成、http/socks5 入站模板）。
 
+快捷部署（非交互，面板节点编辑页可一键复制命令）：
+
+```bash
+bash <(curl -Ls https://raw.githubusercontent.com/ascccx/NeXT-Server-Xray/main/next-server.sh) deploy <节点ID> <面板地址> <ApiKey>
+```
+
+自动安装/更新、生成配置（NodeType: auto）与自签证书、启动服务。机器上已有节点时合并进现有配置：新节点追加，已有节点只更新面板地址与 ApiKey，不覆盖其他节点。
+
 手动安装：Release 下载 `NeXT-Server-v<版本>-linux-<架构>.tar.gz`，解压得 `next-server` 二进制与 `config/` 示例，用 `sha256sums.txt` 校验。
 
 ## 最小配置
