@@ -1750,6 +1750,144 @@ EOF
     echo "完整模版见仓库 docs/面板配置模版.md 和 docs/面板与服务端配置对照.md"
 }
 
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+# 非交互快捷部署: deploy --panel <url> --key <ApiKey> --node <ID> [--node <ID2> ...]
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+function deploy_noninteractive() {
+    local panel="" api_key=""
+    local node_ids=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --panel) panel="$2"; shift 2 ;;
+            --key)   api_key="$2"; shift 2 ;;
+            --node)  node_ids+=("$2"); shift 2 ;;
+            *) echo -e "${RED}❌ 未知参数: $1${NC}"; echo "用法: bash next-server.sh deploy --panel https://panel.example.com --key <ApiKey> --node <ID> [--node <ID2> ...]"; return 1 ;;
+        esac
+    done
+    if [ -z "$panel" ] || [ -z "$api_key" ] || [ "${#node_ids[@]}" -eq 0 ]; then
+        echo -e "${RED}❌ --panel、--key、--node 均为必填${NC}"
+        echo "用法: bash next-server.sh deploy --panel https://panel.example.com --key <ApiKey> --node <ID> [--node <ID2> ...]"
+        return 1
+    fi
+    local id
+    for id in "${node_ids[@]}"; do
+        case "$id" in
+            ''|*[!0-9]*) echo -e "${RED}❌ NodeID 必须是数字: $id${NC}"; return 1 ;;
+        esac
+    done
+    panel="${panel%/}"
+
+    mkdir -p "$INSTALL_DIR/cert"
+
+    # 自签证书（已存在不覆盖）
+    if [ ! -f "$INSTALL_DIR/cert/selfsigned.crt" ] || [ ! -f "$INSTALL_DIR/cert/selfsigned.key" ]; then
+        echo -e "${BLUE}生成自签证书...${NC}"
+        openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
+            -keyout "$INSTALL_DIR/cert/selfsigned.key" \
+            -out "$INSTALL_DIR/cert/selfsigned.crt" \
+            -subj "/CN=node1.test.com" \
+            -addext "subjectAltName=DNS:node1.test.com" 2>/dev/null \
+        || openssl req -x509 -nodes -days 3650 -newkey rsa:2048 \
+            -keyout "$INSTALL_DIR/cert/selfsigned.key" \
+            -out "$INSTALL_DIR/cert/selfsigned.crt" \
+            -subj "/CN=node1.test.com"
+    fi
+
+    # 生成 config.yml（旧配置先备份）
+    if [ -f "$CONFIG_FILE" ]; then
+        cp -a "$CONFIG_FILE" "$CONFIG_FILE.bak-$(date +%Y%m%d-%H%M%S)"
+        echo -e "${YELLOW}已备份旧配置${NC}"
+    fi
+    {
+        cat <<EOF
+Log:
+  Level: warning
+  AccessPath:
+  ErrorPath:
+DnsConfigPath: /etc/next-server/dns.json
+RouteConfigPath: /etc/next-server/route.json
+InboundConfigPath:
+OutboundConfigPath: /etc/next-server/custom_outbound.json
+ConnectionConfig:
+  Handshake: 4
+  ConnIdle: 300
+  UplinkOnly: 2
+  DownlinkOnly: 4
+  BufferSize: 64
+Nodes:
+EOF
+        for id in "${node_ids[@]}"; do
+            cat <<EOF
+  - PanelType: "sspanel-old"
+    ApiConfig:
+      ApiHost: "$panel"
+      ApiKey: "$api_key"
+      NodeID: $id
+      NodeType: auto
+      Timeout: 30
+      SpeedLimit: 0
+      DeviceLimit: 0
+    ControllerConfig:
+      ListenIP: 0.0.0.0
+      SendIP: 0.0.0.0
+      UpdatePeriodic: 60
+      CertConfig:
+        CertMode: file
+        CertDomain: "node1.test.com"
+        CertFile: /etc/next-server/cert/selfsigned.crt
+        KeyFile: /etc/next-server/cert/selfsigned.key
+        Provider: cloudflare
+        Email: admin@example.com
+      EnableDNS: true
+      DNSType: UseIP
+      DisableUploadTraffic: false
+      DisableGetRule: false
+      EnableProxyProtocol: false
+      DisableIVCheck: false
+      DisableSniffing: false
+EOF
+        done
+    } > "$CONFIG_FILE"
+    echo -e "${GREEN}✅ 已生成 $CONFIG_FILE（节点: ${node_ids[*]}）${NC}"
+
+    # 下载安装/更新（复用备份回滚逻辑）
+    if ! download_and_install; then
+        echo -e "${RED}❌ 安装失败${NC}"
+        return 1
+    fi
+
+    # 默认辅助配置缺失时从 release 包的 config/ 补齐
+    local f
+    for f in custom_inbound.json custom_outbound.json dns.json route.json rulelist; do
+        if [ ! -e "$INSTALL_DIR/$f" ] && [ -e "$INSTALL_DIR/config/$f" ]; then
+            cp -a "$INSTALL_DIR/config/$f" "$INSTALL_DIR/$f"
+        fi
+    done
+    [ -e "$INSTALL_DIR/custom_inbound.json" ] || echo '[]' > "$INSTALL_DIR/custom_inbound.json"
+    [ -e "$INSTALL_DIR/custom_outbound.json" ] || echo '[]' > "$INSTALL_DIR/custom_outbound.json"
+    [ -e "$INSTALL_DIR/dns.json" ] || echo '{}' > "$INSTALL_DIR/dns.json"
+    [ -e "$INSTALL_DIR/route.json" ] || echo '{}' > "$INSTALL_DIR/route.json"
+
+    sudo systemctl daemon-reload
+    sudo systemctl enable next-server >/dev/null 2>&1
+    sudo systemctl restart next-server
+    sleep 5
+    if sudo systemctl is-active --quiet next-server; then
+        echo -e "${GREEN}✅ 部署完成，服务运行中${NC}"
+    else
+        echo -e "${RED}❌ 服务未启动，日志如下${NC}"
+    fi
+    echo -e "${YELLOW}━━━ 最近日志 ━━━${NC}"
+    sudo journalctl -u next-server -n 30 --no-pager
+}
+
+if [ "$1" = "deploy" ]; then
+    shift
+    deploy_noninteractive "$@"
+    exit $?
+fi
+
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 # 主菜单循环
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
