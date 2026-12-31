@@ -1636,6 +1636,42 @@ server {
 }
 EOF
     echo "同一域名同一路径只能分流给一个节点，多个 WS 节点用不同路径各加一个 location。"
+    echo -e "${YELLOW}【链式入站 custom_inbound.json（给其他机器出站用）】${NC}"
+    echo "保存为 /etc/next-server/custom_inbound.json，config.yml 的 InboundConfigPath 指向它，重启生效"
+    cat <<'EOF'
+[
+  {
+    "tag": "socks-in",
+    "listen": "0.0.0.0",
+    "port": 1080,
+    "protocol": "socks",
+    "settings": {
+      "auth": "password",
+      "accounts": [
+        {
+          "user": "your-user",
+          "pass": "your-pass"
+        }
+      ],
+      "udp": true
+    }
+  },
+  {
+    "tag": "http-in",
+    "listen": "0.0.0.0",
+    "port": 8080,
+    "protocol": "http",
+    "settings": {
+      "accounts": [
+        {
+          "user": "your-user",
+          "pass": "your-pass"
+        }
+      ]
+    }
+  }
+]
+EOF
     echo ""
     echo "完整模版见仓库 docs/面板配置模版.md 和 docs/面板与服务端配置对照.md"
 }
