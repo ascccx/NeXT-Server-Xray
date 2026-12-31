@@ -35,7 +35,7 @@ flowchart LR
 | 6 | Hysteria2 | QUIC/UDP | tls | 用户 UUID | ALPN `h3`，默认 BBR 不限速 |
 | 7 | TUIC | QUIC/UDP | tls | 用户 UUID | ALPN `h3` |
 
-内核注册的其余协议（http、socks/mixed、wireguard、masque、dokodemo-door、tun、loopback、dns、freedom、blackhole）不走面板，用 `custom_inbound.json` / `custom_outbound.json` 配置。http/socks5 入站模板在一键脚本菜单 18。
+内核注册的其余协议（http、socks/mixed、wireguard、masque、dokodemo-door、tun、loopback、dns、freedom、blackhole）不走面板，用 `custom_inbound.json` / `custom_outbound.json` 配置。http/socks5 入站模板在一键脚本菜单 14。
 
 已移除（内核上游删除，非本程序选择）：VMess `http`/`h2`/`quic` 传输（面板节点自动迁移 xhttp，客户端须同步改）、Shadowsocks `none`/`plain` 加密、TLS `allowInsecure`（改 `pinnedPeerCertSha256`）。
 
@@ -45,7 +45,7 @@ flowchart LR
 bash <(curl -Ls https://raw.githubusercontent.com/ascccx/NeXT-Server-Xray/main/next-server.sh)
 ```
 
-脚本自动识别 amd64/arm64、拉取最新 Release、生成 systemd unit。菜单 18 是面板 `custom_config` 模板（含 REALITY 密钥对自动生成、http/socks5 入站模板）。
+脚本自动识别 amd64/arm64、拉取最新 Release、生成 systemd unit。菜单 14 是面板 `custom_config` 模板（含 REALITY 密钥对自动生成、http/socks5 入站模板）。
 
 快捷部署（非交互，面板节点编辑页可一键复制命令）：
 
