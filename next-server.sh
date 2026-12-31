@@ -1796,62 +1796,163 @@ function deploy_noninteractive() {
             -subj "/CN=node1.test.com"
     fi
 
-    # 生成 config.yml（旧配置先备份）
+    # config.yml：已有则合并（不覆盖已有节点），无则生成
     if [ -f "$CONFIG_FILE" ]; then
         cp -a "$CONFIG_FILE" "$CONFIG_FILE.bak-$(date +%Y%m%d-%H%M%S)"
-        echo -e "${YELLOW}已备份旧配置${NC}"
-    fi
-    {
-        cat <<EOF
-Log:
-  Level: warning
-  AccessPath:
-  ErrorPath:
-DnsConfigPath: /etc/next-server/dns.json
-RouteConfigPath: /etc/next-server/route.json
-InboundConfigPath:
-OutboundConfigPath: /etc/next-server/custom_outbound.json
-ConnectionConfig:
-  Handshake: 4
-  ConnIdle: 300
-  UplinkOnly: 2
-  DownlinkOnly: 4
-  BufferSize: 64
-Nodes:
-EOF
-        for id in "${node_ids[@]}"; do
+        echo -e "${YELLOW}已备份旧配置，合并节点（已有节点保留）${NC}"
+        PANEL_URL="$panel" API_KEY="$api_key" NODE_IDS="${node_ids[*]}" python3 - "$CONFIG_FILE" <<'PYMERGE'
+import os, re, sys
+path = sys.argv[1]
+panel = os.environ["PANEL_URL"]
+api_key = os.environ["API_KEY"]
+deploy_ids = [int(x) for x in os.environ["NODE_IDS"].split()]
+lines = open(path).read().splitlines()
+
+def node_blocks(lines):
+    blocks = []
+    i = 0
+    while i < len(lines):
+        m = re.match(r'^(\s*)-\s+PanelType:', lines[i])
+        if m:
+            indent = m.group(1)
+            j = i + 1
+            while j < len(lines):
+                ln = lines[j]
+                if ln.strip() and not ln.startswith(indent + ' '):
+                    break
+                if re.match(r'^' + re.escape(indent) + r'-\s', ln):
+                    break
+                j += 1
+            nid = None
+            for k in range(i, j):
+                mm = re.match(r'^\s*NodeID:\s*"?([0-9]+)"?\s*$', lines[k])
+                if mm:
+                    nid = int(mm.group(1)); break
+            blocks.append((i, j, indent, nid))
+            i = j
+        else:
+            i += 1
+    return blocks
+
+def new_block(indent, nid):
+    b = indent + '  '
+    c = indent + '    '
+    d = indent + '      '
+    return [
+        f'{indent}- PanelType: "sspanel-old"',
+        f'{b}ApiConfig:',
+        f'{c}ApiHost: "{panel}"',
+        f'{c}ApiKey: "{api_key}"',
+        f'{c}NodeID: {nid}',
+        f'{c}NodeType: auto',
+        f'{c}Timeout: 30',
+        f'{c}SpeedLimit: 0',
+        f'{c}DeviceLimit: 0',
+        f'{b}ControllerConfig:',
+        f'{c}ListenIP: 0.0.0.0',
+        f'{c}SendIP: 0.0.0.0',
+        f'{c}UpdatePeriodic: 60',
+        f'{c}CertConfig:',
+        f'{d}CertMode: file',
+        f'{d}CertDomain: "node1.test.com"',
+        f'{d}CertFile: /etc/next-server/cert/selfsigned.crt',
+        f'{d}KeyFile: /etc/next-server/cert/selfsigned.key',
+        f'{d}Provider: cloudflare',
+        f'{d}Email: admin@example.com',
+        f'{c}EnableDNS: true',
+        f'{c}DNSType: UseIP',
+        f'{c}DisableUploadTraffic: false',
+        f'{c}DisableGetRule: false',
+        f'{c}EnableProxyProtocol: false',
+        f'{c}DisableIVCheck: false',
+        f'{c}DisableSniffing: false',
+    ]
+
+for nid in deploy_ids:
+    blocks = node_blocks(lines)
+    hit = [b for b in blocks if b[3] == nid]
+    if hit:
+        i, j, indent, _ = hit[0]
+        for k in range(i, j):
+            if re.match(r'^\s*ApiHost:', lines[k]):
+                pad = re.match(r'^(\s*)', lines[k]).group(1)
+                lines[k] = f'{pad}ApiHost: "{panel}"'
+            elif re.match(r'^\s*ApiKey:', lines[k]):
+                pad = re.match(r'^(\s*)', lines[k]).group(1)
+                lines[k] = f'{pad}ApiKey: "{api_key}"'
+        print(f'节点 {nid} 已存在，仅更新 ApiHost/ApiKey')
+    else:
+        indent = blocks[0][2] if blocks else '  '
+        block = new_block(indent, nid)
+        if blocks:
+            pos = blocks[-1][1]
+            lines[pos:pos] = block
+        else:
+            nodes_idx = next((k for k, ln in enumerate(lines) if re.match(r'^Nodes:\s*$', ln)), None)
+            if nodes_idx is None:
+                lines += ['Nodes:'] + block
+            else:
+                lines[nodes_idx+1:nodes_idx+1] = block
+        print(f'节点 {nid} 已追加')
+
+open(path, 'w').write('\n'.join(lines) + '\n')
+all_ids = [str(b[3]) for b in node_blocks(lines) if b[3] is not None]
+print('当前全部 NodeID: ' + ' '.join(all_ids))
+PYMERGE
+        echo -e "${GREEN}✅ 已合并 $CONFIG_FILE（本次节点: ${node_ids[*]}）${NC}"
+    else
+        {
             cat <<EOF
-  - PanelType: "sspanel-old"
-    ApiConfig:
-      ApiHost: "$panel"
-      ApiKey: "$api_key"
-      NodeID: $id
-      NodeType: auto
-      Timeout: 30
-      SpeedLimit: 0
-      DeviceLimit: 0
-    ControllerConfig:
-      ListenIP: 0.0.0.0
-      SendIP: 0.0.0.0
-      UpdatePeriodic: 60
-      CertConfig:
-        CertMode: file
-        CertDomain: "node1.test.com"
-        CertFile: /etc/next-server/cert/selfsigned.crt
-        KeyFile: /etc/next-server/cert/selfsigned.key
-        Provider: cloudflare
-        Email: admin@example.com
-      EnableDNS: true
-      DNSType: UseIP
-      DisableUploadTraffic: false
-      DisableGetRule: false
-      EnableProxyProtocol: false
-      DisableIVCheck: false
-      DisableSniffing: false
+    Log:
+      Level: warning
+      AccessPath:
+      ErrorPath:
+    DnsConfigPath: /etc/next-server/dns.json
+    RouteConfigPath: /etc/next-server/route.json
+    InboundConfigPath:
+    OutboundConfigPath: /etc/next-server/custom_outbound.json
+    ConnectionConfig:
+      Handshake: 4
+      ConnIdle: 300
+      UplinkOnly: 2
+      DownlinkOnly: 4
+      BufferSize: 64
+    Nodes:
 EOF
-        done
-    } > "$CONFIG_FILE"
-    echo -e "${GREEN}✅ 已生成 $CONFIG_FILE（节点: ${node_ids[*]}）${NC}"
+            for id in "${node_ids[@]}"; do
+                cat <<EOF
+      - PanelType: "sspanel-old"
+        ApiConfig:
+          ApiHost: "$panel"
+          ApiKey: "$api_key"
+          NodeID: $id
+          NodeType: auto
+          Timeout: 30
+          SpeedLimit: 0
+          DeviceLimit: 0
+        ControllerConfig:
+          ListenIP: 0.0.0.0
+          SendIP: 0.0.0.0
+          UpdatePeriodic: 60
+          CertConfig:
+            CertMode: file
+            CertDomain: "node1.test.com"
+            CertFile: /etc/next-server/cert/selfsigned.crt
+            KeyFile: /etc/next-server/cert/selfsigned.key
+            Provider: cloudflare
+            Email: admin@example.com
+          EnableDNS: true
+          DNSType: UseIP
+          DisableUploadTraffic: false
+          DisableGetRule: false
+          EnableProxyProtocol: false
+          DisableIVCheck: false
+          DisableSniffing: false
+EOF
+            done
+        } > "$CONFIG_FILE"
+        echo -e "${GREEN}✅ 已生成 $CONFIG_FILE（节点: ${node_ids[*]}）${NC}"
+    fi
 
     # 下载安装/更新（复用备份回滚逻辑）
     if ! download_and_install; then
