@@ -114,6 +114,14 @@ type NodeInfo struct {
 	// AnyTLS
 	PaddingScheme []string
 
+	// EnableDNS / DNSType are panel-issued outbound DNS settings
+	// (custom_config.enable_dns / dns_type). EnableDNS nil means
+	// the panel did not issue it; DNSType empty likewise. Issued
+	// values override local ControllerConfig.EnableDNS/DNSType,
+	// so a minimal config.yml needs neither.
+	EnableDNS *bool
+	DNSType   string
+
 	// CertConfig is the panel-issued certificate config
 	// (custom_config.cert_config). When set it overrides the
 	// local CertConfig in config.yml; nil keeps local behavior.
