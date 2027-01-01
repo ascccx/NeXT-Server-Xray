@@ -24,6 +24,11 @@ type fakeAPI struct {
 	// panel answers 304 (NotModified) like SSPanel does.
 	nodeETag, usersETag     string
 	storedNode, storedUsers string
+	// Traffic reporting: every attempt is recorded; trafficErr
+	// makes it fail, trafficHook runs mid-report (race tests).
+	trafficReports [][]api.UserTraffic
+	trafficErr     error
+	trafficHook    func()
 }
 
 func (f *fakeAPI) ResetETags() { f.storedNode, f.storedUsers = "", "" }
@@ -46,10 +51,23 @@ func (f *fakeAPI) GetUserList() (*[]api.UserInfo, error) {
 		return nil, api.ErrUserNotModified
 	}
 	f.storedUsers = f.usersETag
-	return &f.users, nil
+	// Return a copy like a real panel fetch: callers keep the
+	// slice as their current user list, so later fake.users
+	// changes must not alias into it.
+	users := make([]api.UserInfo, len(f.users))
+	copy(users, f.users)
+	return &users, nil
 }
 func (f *fakeAPI) ReportNodeOnlineUsers(*[]api.OnlineUser) error { return nil }
-func (f *fakeAPI) ReportUserTraffic(*[]api.UserTraffic) error    { return nil }
+func (f *fakeAPI) ReportUserTraffic(traffic *[]api.UserTraffic) error {
+	report := make([]api.UserTraffic, len(*traffic))
+	copy(report, *traffic)
+	f.trafficReports = append(f.trafficReports, report)
+	if f.trafficHook != nil {
+		f.trafficHook()
+	}
+	return f.trafficErr
+}
 func (f *fakeAPI) Describe() api.ClientInfo {
 	return api.ClientInfo{APIHost: "https://panel.example.com", NodeID: 12, NodeType: "auto"}
 }
