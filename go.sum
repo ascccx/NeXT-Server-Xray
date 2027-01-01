@@ -744,8 +744,8 @@ github.com/armon/go-radix v1.0.0/go.mod h1:ufUuZ+zHj4x4TnLV4JWEpy2hxWSpsRywHrMgI
 github.com/asaskevich/govalidator v0.0.0-20200108200545-475eaeb16496/go.mod h1:oGkLhpf+kjZl6xBf758TQhh5XrAeiJv/7FRz/2spLIg=
 github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2 h1:DklsrG3dyBCFEj5IhUbnKptjxatkF07cF2ak3yi77so=
 github.com/asaskevich/govalidator v0.0.0-20230301143203-a9d515a09cc2/go.mod h1:WaHUgvxTVq04UNunO+XhnAqY/wQc+bxr74GqbsZ/Jqw=
-github.com/ascccx/xray-core v0.0.0-20270101134058-db53cdd98c88 h1:J40LCY9LEoZEns275YxLUCCxu3kVj4V6A7SgEjkq7Mo=
-github.com/ascccx/xray-core v0.0.0-20270101134058-db53cdd98c88/go.mod h1:jOzZpL5/w0HODwTecjk8J0FtFec1IP4zqOAff4Sir6k=
+github.com/ascccx/xray-core v0.0.0-20270101143914-a7b79e6e48ab h1:R03bqW2FyC357E3XKR5D54MIZLswN/c74pvMxaOetWI=
+github.com/ascccx/xray-core v0.0.0-20270101143914-a7b79e6e48ab/go.mod h1:jOzZpL5/w0HODwTecjk8J0FtFec1IP4zqOAff4Sir6k=
 github.com/avast/retry-go v3.0.0+incompatible/go.mod h1:XtSnn+n/sHqQIpZ10K1qAevBhOOCWBLXXy3hyiqqBrY=
 github.com/aws/aws-sdk-go v1.40.45/go.mod h1:585smgzpB/KqRA+K3y/NL/oYRqQvpNJYvLm+LY1U59Q=
 github.com/aws/aws-sdk-go-v2 v1.9.1/go.mod h1:cK/D0BBs0b/oWPIcX/Z/obahJK1TT7IPVjy53i/mX/4=
