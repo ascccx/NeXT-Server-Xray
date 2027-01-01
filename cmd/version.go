@@ -7,7 +7,7 @@ import (
 )
 
 var (
-	version  = "1.0.10"
+	version  = "1.0.11"
 	codename = "NeXT-Server"
 	intro    = "Next generation proxy server."
 )
