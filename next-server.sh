@@ -512,6 +512,7 @@ function generate_self_signed_cert() {
     fi
 }
 
+
 function generate_node_config() {
     echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
     echo -e "${BLUE}            生成节点配置${NC}"
@@ -526,24 +527,13 @@ function generate_node_config() {
     local first_api_host=""
     local first_api_key=""
     local all_nodes=""
-    
-    # 证书配置缓存
-    local last_cert_mode=""
-    local last_cert_domain=""
-    local last_acme_email=""
-    local last_cf_api_key=""
 
     while true; do
-        echo -e "${YELLOW}━━━ 节点基本信息 ━━━${NC}"
-        
-        # 1. API信息（首次输入后可复用）
         if [ -z "$first_api_host" ]; then
             read -p "📡 面板地址 (ApiHost): " api_host
             [[ -z "$api_host" ]] && { echo -e "${RED}❌ 不能为空${NC}"; continue; }
-            
             read -p "🔑 API密钥 (ApiKey): " api_key
             [[ -z "$api_key" ]] && { echo -e "${RED}❌ 不能为空${NC}"; continue; }
-            
             first_api_host="$api_host"
             first_api_key="$api_key"
         else
@@ -551,130 +541,11 @@ function generate_node_config() {
             api_host="$first_api_host"
             api_key="$first_api_key"
         fi
-        
-        # 2. 节点ID
+
         read -p "🆔 节点ID (NodeID): " node_id
         [[ -z "$node_id" ]] && { echo -e "${RED}❌ 不能为空${NC}"; continue; }
 
-        # 3. 节点类型
-        echo ""
-        echo "节点类型："
-        echo -e "  ${CYAN}1${NC}. shadowsocks2022 (无需证书)"
-        echo -e "  ${CYAN}2${NC}. shadowsocks (无需证书)"
-        echo -e "  ${CYAN}3${NC}. trojan (需要证书)"
-        echo -e "  ${CYAN}4${NC}. vmess (需要证书)"
-        echo -e "  ${CYAN}5${NC}. vless (REALITY 无需证书 / tls 需要)"
-        echo -e "  ${CYAN}6${NC}. hysteria2 (需要证书)"
-        echo -e "  ${CYAN}7${NC}. tuic (需要证书)"
-        echo -e "  ${CYAN}8${NC}. anytls (需要证书)"
-        read -p "选择 [1-8, 默认1]: " node_choice
-
-        case $node_choice in
-            2) node_type="shadowsocks" ;;
-            3) node_type="trojan" ;;
-            4) node_type="vmess" ;;
-            5) node_type="vless" ;;
-            6) node_type="hysteria2" ;;
-            7) node_type="tuic" ;;
-            8) node_type="anytls" ;;
-            *) node_type="shadowsocks2022" ;;
-        esac
-        
-        # 4. 证书配置（仅 trojan/vmess 需要）
-        local cert_config=""
-        
-        if [[ "$node_type" != "shadowsocks2022" && "$node_type" != "shadowsocks" ]]; then
-            echo ""
-            echo -e "${YELLOW}━━━ TLS 证书配置 ━━━${NC}"
-            
-            # 如果有缓存，询问是否复用
-            if [[ -n "$last_cert_mode" ]]; then
-                echo -e "${GREEN}检测到上次的证书配置：${NC}"
-                echo "  模式: $last_cert_mode"
-                echo "  域名: $last_cert_domain"
-                [[ "$last_cert_mode" == "dns" ]] && echo "  邮箱: $last_acme_email"
-                echo ""
-                read -p "是否复用上次的证书配置? [Y/n]: " reuse_cert
-                
-                if [[ "$reuse_cert" =~ ^[Nn]$ ]]; then
-                    # 选择不复用，重新输入
-                    last_cert_mode=""
-                else
-                    # 复用配置（默认或输入 Y/y）
-                    cert_mode="$last_cert_mode"
-                    cert_domain="$last_cert_domain"
-                    acme_email="$last_acme_email"
-                    cf_api_key="$last_cf_api_key"
-                    
-                    echo -e "${GREEN}✓ 已复用证书配置${NC}"
-                fi
-            fi
-            
-            # 如果没有缓存或选择不复用，则重新输入
-            if [[ -z "$last_cert_mode" ]]; then
-                echo -e "  ${CYAN}1${NC}. file (使用已有证书)"
-                echo -e "  ${CYAN}2${NC}. dns (自动申请 Let's Encrypt)"
-                read -p "证书模式 [1/2, 默认1]: " cert_mode_choice
-                
-                local cert_mode="file"
-                local cert_domain="node1.test.com"
-                local cert_file="/etc/next-server/cert/selfsigned.crt"
-                local key_file="/etc/next-server/cert/selfsigned.key"
-                local cert_provider="cloudflare"
-                local acme_email="acme@example.com"
-                local cf_api_key="your_api_key"
-                local dnsenv_config=""
-                
-                if [[ "$cert_mode_choice" == "2" ]]; then
-                    cert_mode="dns"
-                    
-                    read -p "📌 证书域名: " cert_domain
-                    [[ -z "$cert_domain" ]] && cert_domain="node1.test.com"
-                    
-                    read -p "📧 邮箱: " acme_email
-                    [[ -z "$acme_email" ]] && acme_email="acme@example.com"
-                    
-                    read -p "🔑 Cloudflare API Key: " cf_api_key
-                    [[ -z "$cf_api_key" ]] && cf_api_key="your_api_key"
-                    
-                    dnsenv_config="        DNSEnv:
-          CLOUDFLARE_EMAIL: \"$acme_email\"
-          CLOUDFLARE_API_KEY: \"$cf_api_key\""
-                fi
-                
-                # 保存到缓存
-                last_cert_mode="$cert_mode"
-                last_cert_domain="$cert_domain"
-                last_acme_email="$acme_email"
-                last_cf_api_key="$cf_api_key"
-            else
-                # 使用缓存的配置生成 dnsenv_config
-                local cert_file="/etc/next-server/cert/selfsigned.crt"
-                local key_file="/etc/next-server/cert/selfsigned.key"
-                local cert_provider="cloudflare"
-                local dnsenv_config=""
-                
-                if [[ "$cert_mode" == "dns" ]]; then
-                    dnsenv_config="        DNSEnv:
-          CLOUDFLARE_EMAIL: \"$acme_email\"
-          CLOUDFLARE_API_KEY: \"$cf_api_key\""
-                fi
-            fi
-            
-            cert_config="      CertConfig:
-        CertMode: $cert_mode
-        CertDomain: \"$cert_domain\"
-        CertFile: $cert_file
-        KeyFile: $key_file
-        Provider: $cert_provider
-        Email: $acme_email
-$dnsenv_config"
-        else
-            echo -e "${GREEN}✓ $node_type 节点，无需证书配置${NC}"
-            cert_config="      # 无需证书配置"
-        fi
-
-        # 5. 生成节点配置块
+        # 最小配置：协议与证书、DNS 均由面板下发
         node_yaml=$(cat <<EOF
   - PanelType: "sspanel-old"
     ApiConfig:
@@ -683,49 +554,22 @@ $dnsenv_config"
       NodeID: $node_id
       NodeType: auto
       Timeout: 30
-      SpeedLimit: 0
-      DeviceLimit: 0
-    ControllerConfig:
-      ListenIP: 0.0.0.0
-      SendIP: 0.0.0.0
-      UpdatePeriodic: 60
-$cert_config
-      EnableDNS: true
-      DNSType: UseIP
-      DisableUploadTraffic: false
-      DisableGetRule: false
-      EnableProxyProtocol: false
-      DisableIVCheck: false
-      DisableSniffing: false
 EOF
 )
-
         all_nodes+="$node_yaml"$'\n'
-
         echo ""
         read -p "继续添加节点? [Y/n]: " more
-        # 回车（空输入）、y、Y 都视为继续
         [[ "$more" =~ ^[Nn]$ ]] && break
     done
 
-    # 6. 生成完整配置文件
     [[ -f "$CONFIG_FILE" ]] && cp "$CONFIG_FILE" "$CONFIG_FILE.bak.$(date +%s)"
 
     cat <<EOF > "$CONFIG_FILE"
 Log:
-  Level: warning # Log level: none, error, warning, info, debug 
-  AccessPath: # /etc/next-server/access.Log
-  ErrorPath: # /etc/next-server/error.log
+  Level: warning
 DnsConfigPath: /etc/next-server/dns.json
 RouteConfigPath: /etc/next-server/route.json
-InboundConfigPath: # /etc/next-server/custom_inbound.json
 OutboundConfigPath: /etc/next-server/custom_outbound.json
-ConnectionConfig:
-  Handshake: 4
-  ConnIdle: 300
-  UplinkOnly: 2
-  DownlinkOnly: 4
-  BufferSize: 64
 Nodes:
 $all_nodes
 EOF
@@ -733,11 +577,8 @@ EOF
     echo ""
     echo -e "${GREEN}✅ 配置已生成: $CONFIG_FILE${NC}"
     read -p "立即重启服务? [Y/n]: " confirm
-    # 回车（空输入）、y、Y 都视为确认
     [[ ! "$confirm" =~ ^[Nn]$ ]] && restart_service
 }
-
-
 
 function view_nodes() {
     echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
@@ -787,6 +628,7 @@ for idx, block in enumerate(blocks, 1):
 PYVIEW
 }
 
+
 function add_node() {
     echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
     echo -e "${BLUE}            添加节点${NC}"
@@ -811,68 +653,7 @@ function add_node() {
         return 1
     fi
 
-    echo ""
-    echo "节点类型："
-    echo -e "  ${CYAN}1${NC}. shadowsocks2022 (无需证书)"
-    echo -e "  ${CYAN}2${NC}. shadowsocks (无需证书)"
-    echo -e "  ${CYAN}3${NC}. trojan (需要证书)"
-    echo -e "  ${CYAN}4${NC}. vmess (需要证书)"
-    echo -e "  ${CYAN}5${NC}. vless (REALITY 无需证书 / tls 需要)"
-    echo -e "  ${CYAN}6${NC}. hysteria2 (需要证书)"
-    echo -e "  ${CYAN}7${NC}. tuic (需要证书)"
-    echo -e "  ${CYAN}8${NC}. anytls (需要证书)"
-    read -p "选择 [1-8, 默认1]: " node_choice
-
-    case $node_choice in
-        2) node_type="shadowsocks" ;;
-        3) node_type="trojan" ;;
-        4) node_type="vmess" ;;
-        5) node_type="vless" ;;
-        6) node_type="hysteria2" ;;
-        7) node_type="tuic" ;;
-        8) node_type="anytls" ;;
-        *) node_type="shadowsocks2022" ;;
-    esac
-
-    local cert_config="      # 无需证书配置"
-    if [[ "$node_type" != "shadowsocks2022" && "$node_type" != "shadowsocks" ]]; then
-        echo ""
-        echo -e "${YELLOW}━━━ TLS 证书配置 ━━━${NC}"
-        echo -e "  ${CYAN}1${NC}. file (使用已有证书)"
-        echo -e "  ${CYAN}2${NC}. dns (自动申请 Let's Encrypt)"
-        read -p "证书模式 [1/2, 默认1]: " cert_mode_choice
-
-        local cert_mode="file"
-        local cert_domain="node1.test.com"
-        local cert_file="/etc/next-server/cert/selfsigned.crt"
-        local key_file="/etc/next-server/cert/selfsigned.key"
-        local cert_provider="cloudflare"
-        local acme_email="acme@example.com"
-        local dnsenv_config=""
-
-        if [[ "$cert_mode_choice" == "2" ]]; then
-            cert_mode="dns"
-            read -p "📌 证书域名: " cert_domain
-            [[ -z "$cert_domain" ]] && cert_domain="node1.test.com"
-            read -p "📧 邮箱: " acme_email
-            [[ -z "$acme_email" ]] && acme_email="acme@example.com"
-            read -p "🔑 Cloudflare API Key: " cf_api_key
-            [[ -z "$cf_api_key" ]] && cf_api_key="your_api_key"
-            dnsenv_config="        DNSEnv:
-          CLOUDFLARE_EMAIL: \"$acme_email\"
-          CLOUDFLARE_API_KEY: \"$cf_api_key\""
-        fi
-
-        cert_config="      CertConfig:
-        CertMode: $cert_mode
-        CertDomain: \"$cert_domain\"
-        CertFile: $cert_file
-        KeyFile: $key_file
-        Provider: $cert_provider
-        Email: $acme_email
-$dnsenv_config"
-    fi
-
+    # 最小配置：协议与证书、DNS 均由面板下发
     node_yaml=$(cat <<EOF
   - PanelType: "sspanel-old"
     ApiConfig:
@@ -881,20 +662,6 @@ $dnsenv_config"
       NodeID: $node_id
       NodeType: auto
       Timeout: 30
-      SpeedLimit: 0
-      DeviceLimit: 0
-    ControllerConfig:
-      ListenIP: 0.0.0.0
-      SendIP: 0.0.0.0
-      UpdatePeriodic: 60
-$cert_config
-      EnableDNS: true
-      DNSType: UseIP
-      DisableUploadTraffic: false
-      DisableGetRule: false
-      EnableProxyProtocol: false
-      DisableIVCheck: false
-      DisableSniffing: false
 EOF
 )
 
@@ -909,7 +676,7 @@ EOF
         } >> "$CONFIG_FILE"
     fi
 
-    echo -e "${GREEN}✅ 已添加 NodeID=$node_id ($node_type)${NC}"
+    echo -e "${GREEN}✅ 已添加 NodeID=$node_id${NC}"
     echo -e "${YELLOW}已自动备份原配置为 $CONFIG_FILE.bak.*${NC}"
     read -p "立即重启服务使配置生效? [Y/n]: " confirm
     [[ ! "$confirm" =~ ^[Nn]$ ]] && restart_service
@@ -983,6 +750,7 @@ PYDEL
     [[ ! "$confirm" =~ ^[Nn]$ ]] && restart_service
 }
 
+
 function switch_node_type() {
     echo -e "${BLUE}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${NC}"
     echo -e "${BLUE}            切换节点类型${NC}"
@@ -1001,99 +769,18 @@ function switch_node_type() {
     fi
 
     echo -e "${YELLOW}当前节点：${NC}"
-    python3 - "$CONFIG_FILE" <<'PYLIST'
-import re, sys
-text = open(sys.argv[1], encoding='utf-8').read().splitlines()
-node_id = None
-found = False
-for line in text:
-    m = re.match(r'\s*NodeID:\s*(\S+)', line)
-    if m:
-        node_id = m.group(1).strip('"\'')
-    m = re.match(r'\s*NodeType:\s*(\S+)', line)
-    if m:
-        node_type = m.group(1).strip('"\'')
-        if node_id:
-            print(f"  - NodeID: {node_id}    NodeType: {node_type}")
-            found = True
-            node_id = None
-if not found:
-    print("  未在配置中找到节点")
-PYLIST
+    view_nodes
     echo ""
-
     read -p "请输入要切换的节点ID (NodeID): " switch_node_id
     [[ -z "$switch_node_id" ]] && { echo -e "${RED}❌ NodeID 不能为空${NC}"; return 1; }
 
-    echo ""
-    echo "请选择新的节点类型："
-    echo -e "  ${CYAN}1${NC}. shadowsocks2022 (无需证书)"
-    echo -e "  ${CYAN}2${NC}. shadowsocks (无需证书)"
-    echo -e "  ${CYAN}3${NC}. trojan (需要证书)"
-    echo -e "  ${CYAN}4${NC}. vmess (需要证书)"
-    echo -e "  ${CYAN}5${NC}. vless (REALITY 无需证书 / tls 需要)"
-    echo -e "  ${CYAN}6${NC}. hysteria2 (需要证书)"
-    echo -e "  ${CYAN}7${NC}. tuic (需要证书)"
-    echo -e "  ${CYAN}8${NC}. anytls (需要证书)"
-    read -p "选择 [1-8, 默认1]: " switch_type_choice
-
-    case $switch_type_choice in
-        2) switch_node_type="shadowsocks" ;;
-        3) switch_node_type="trojan" ;;
-        4) switch_node_type="vmess" ;;
-        5) switch_node_type="vless" ;;
-        6) switch_node_type="hysteria2" ;;
-        7) switch_node_type="tuic" ;;
-        8) switch_node_type="anytls" ;;
-        *) switch_node_type="shadowsocks2022" ;;
-    esac
-
-    switch_cert_config="      # 无需证书配置"
-    if [[ "$switch_node_type" != "shadowsocks2022" && "$switch_node_type" != "shadowsocks" ]]; then
-        echo ""
-        echo -e "${YELLOW}━━━ TLS 证书配置 ━━━${NC}"
-        echo -e "  ${CYAN}1${NC}. file (使用已有证书)"
-        echo -e "  ${CYAN}2${NC}. dns (自动申请 Let's Encrypt)"
-        read -p "证书模式 [1/2, 默认1]: " switch_cert_mode_choice
-
-        switch_cert_mode="file"
-        switch_cert_domain="node1.test.com"
-        switch_cert_file="/etc/next-server/cert/selfsigned.crt"
-        switch_key_file="/etc/next-server/cert/selfsigned.key"
-        switch_cert_provider="cloudflare"
-        switch_acme_email="acme@example.com"
-        switch_dnsenv_config=""
-
-        if [[ "$switch_cert_mode_choice" == "2" ]]; then
-            switch_cert_mode="dns"
-            read -p "📌 证书域名: " switch_cert_domain
-            [[ -z "$switch_cert_domain" ]] && switch_cert_domain="node1.test.com"
-            read -p "📧 邮箱: " switch_acme_email
-            [[ -z "$switch_acme_email" ]] && switch_acme_email="acme@example.com"
-            read -p "🔑 Cloudflare API Key: " switch_cf_api_key
-            [[ -z "$switch_cf_api_key" ]] && switch_cf_api_key="your_api_key"
-            switch_dnsenv_config="        DNSEnv:
-          CLOUDFLARE_EMAIL: \"$switch_acme_email\"
-          CLOUDFLARE_API_KEY: \"$switch_cf_api_key\""
-        fi
-
-        switch_cert_config="      CertConfig:
-        CertMode: $switch_cert_mode
-        CertDomain: \"$switch_cert_domain\"
-        CertFile: $switch_cert_file
-        KeyFile: $switch_key_file
-        Provider: $switch_cert_provider
-        Email: $switch_acme_email
-$switch_dnsenv_config"
-    fi
-
+    # 最小配置下协议与证书由面板下发：服务端只确保 NodeType: auto，
+    # 协议在面板改 sort、证书在面板 custom_config.cert_config 配置。
     tmp_file=$(mktemp)
-    if SWITCH_NODE_ID="$switch_node_id" SWITCH_NODE_TYPE="$switch_node_type" SWITCH_CERT_CONFIG="$switch_cert_config" python3 - "$CONFIG_FILE" > "$tmp_file" <<'PYEDIT'
+    if SWITCH_NODE_ID="$switch_node_id" python3 - "$CONFIG_FILE" > "$tmp_file" <<'PYEDIT'
 import os, re, sys
 path = sys.argv[1]
 target_id = os.environ['SWITCH_NODE_ID']
-new_type = os.environ['SWITCH_NODE_TYPE']
-cert_config = os.environ['SWITCH_CERT_CONFIG'].splitlines()
 lines = open(path, encoding='utf-8').read().splitlines()
 blocks = []
 in_nodes = False
@@ -1127,34 +814,6 @@ for start, end in reversed(blocks):
                 indent = re.match(r'^(\s*)', line).group(1)
                 block.insert(idx + 1, f'{indent}NodeType: auto')
                 break
-    cleaned = []
-    skip = False
-    for line in block:
-        if re.match(r'^      CertConfig:\s*$', line):
-            skip = True
-            continue
-        if skip:
-            if re.match(r'^      \S', line):
-                skip = False
-            else:
-                continue
-        if '无需证书配置' in line:
-            continue
-        cleaned.append(line)
-    block = cleaned
-    insert_at = None
-    for idx, line in enumerate(block):
-        if re.match(r'\s*UpdatePeriodic:\s*', line):
-            insert_at = idx + 1
-            break
-    if insert_at is None:
-        for idx, line in enumerate(block):
-            if re.match(r'\s*ControllerConfig:\s*', line):
-                insert_at = idx + 1
-                break
-    if insert_at is None:
-        insert_at = len(block)
-    block[insert_at:insert_at] = cert_config
     out[start:end] = block
 if not matched:
     print(f'未找到 NodeID={target_id}', file=sys.stderr)
@@ -1165,8 +824,8 @@ PYEDIT
         cp "$CONFIG_FILE" "$CONFIG_FILE.bak.$(date +%s)"
         cat "$tmp_file" > "$CONFIG_FILE"
         rm -f "$tmp_file"
-        echo -e "${GREEN}✅ 已将 NodeID=$switch_node_id 切换为 $switch_node_type${NC}"
-        echo -e "${YELLOW}已自动备份原配置为 $CONFIG_FILE.bak.*${NC}"
+        echo -e "${GREEN}✅ NodeID=$switch_node_id 已设为 NodeType: auto${NC}"
+        echo -e "${YELLOW}协议在面板改接入类型（sort），证书在面板 custom_config.cert_config 下发，服务端自动跟随。${NC}"
     else
         rm -f "$tmp_file"
         echo -e "${RED}❌ 修改配置失败，可能是未找到该 NodeID${NC}"
@@ -1852,7 +1511,6 @@ def node_blocks(lines):
 def new_block(indent, nid):
     b = indent + '  '
     c = indent + '    '
-    d = indent + '      '
     return [
         f'{indent}- PanelType: "sspanel-old"',
         f'{b}ApiConfig:',
@@ -1861,26 +1519,6 @@ def new_block(indent, nid):
         f'{c}NodeID: {nid}',
         f'{c}NodeType: auto',
         f'{c}Timeout: 30',
-        f'{c}SpeedLimit: 0',
-        f'{c}DeviceLimit: 0',
-        f'{b}ControllerConfig:',
-        f'{c}ListenIP: 0.0.0.0',
-        f'{c}SendIP: 0.0.0.0',
-        f'{c}UpdatePeriodic: 60',
-        f'{c}CertConfig:',
-        f'{d}CertMode: file',
-        f'{d}CertDomain: "node1.test.com"',
-        f'{d}CertFile: /etc/next-server/cert/selfsigned.crt',
-        f'{d}KeyFile: /etc/next-server/cert/selfsigned.key',
-        f'{d}Provider: cloudflare',
-        f'{d}Email: admin@example.com',
-        f'{c}EnableDNS: true',
-        f'{c}DNSType: UseIP',
-        f'{c}DisableUploadTraffic: false',
-        f'{c}DisableGetRule: false',
-        f'{c}EnableProxyProtocol: false',
-        f'{c}DisableIVCheck: false',
-        f'{c}DisableSniffing: false',
     ]
 
 for nid in deploy_ids:
@@ -1918,51 +1556,22 @@ PYMERGE
     else
         {
             cat <<EOF
-    Log:
-      Level: warning
-      AccessPath:
-      ErrorPath:
-    DnsConfigPath: /etc/next-server/dns.json
-    RouteConfigPath: /etc/next-server/route.json
-    InboundConfigPath:
-    OutboundConfigPath: /etc/next-server/custom_outbound.json
-    ConnectionConfig:
-      Handshake: 4
-      ConnIdle: 300
-      UplinkOnly: 2
-      DownlinkOnly: 4
-      BufferSize: 64
-    Nodes:
+Log:
+  Level: warning
+DnsConfigPath: /etc/next-server/dns.json
+RouteConfigPath: /etc/next-server/route.json
+OutboundConfigPath: /etc/next-server/custom_outbound.json
+Nodes:
 EOF
             for id in "${node_ids[@]}"; do
                 cat <<EOF
-      - PanelType: "sspanel-old"
-        ApiConfig:
-          ApiHost: "$panel"
-          ApiKey: "$api_key"
-          NodeID: $id
-          NodeType: auto
-          Timeout: 30
-          SpeedLimit: 0
-          DeviceLimit: 0
-        ControllerConfig:
-          ListenIP: 0.0.0.0
-          SendIP: 0.0.0.0
-          UpdatePeriodic: 60
-          CertConfig:
-            CertMode: file
-            CertDomain: "node1.test.com"
-            CertFile: /etc/next-server/cert/selfsigned.crt
-            KeyFile: /etc/next-server/cert/selfsigned.key
-            Provider: cloudflare
-            Email: admin@example.com
-          EnableDNS: true
-          DNSType: UseIP
-          DisableUploadTraffic: false
-          DisableGetRule: false
-          EnableProxyProtocol: false
-          DisableIVCheck: false
-          DisableSniffing: false
+  - PanelType: "sspanel-old"
+    ApiConfig:
+      ApiHost: "$panel"
+      ApiKey: "$api_key"
+      NodeID: $id
+      NodeType: auto
+      Timeout: 30
 EOF
             done
         } > "$CONFIG_FILE"
