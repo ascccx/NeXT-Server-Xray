@@ -319,3 +319,13 @@ Audited against the fork's deprecation warnings and Xray docs:
   还原为上游 pin 原版；`CF-Connecting-IP` 只作受信任标记，
   不取其值。go.mod replace 指向 fork 回退 commit。
   直连节点不受影响。
+
+## v1.0.11：修复流量漏算
+
+- 用户流量计数器按「节点 Tag + 用户」记账，周期上报只遍历当前用户列表与
+  当前 Tag。面板删除用户、隐藏/禁用节点（teardown 清空用户列表）、改协议/
+  端口（Tag 变化，旧计数器成孤儿）时，未上报流量此前直接丢失；三处现在
+  先 flush（上报并扣减）再继续。flush 失败只记日志、不阻塞删除/隐藏/重建，
+  计数器保留原值（与原上报失败不清零语义一致）。
+- 上报成功后的清零改为扣减已上报量（`Add(-amount)`）替代 `Set(0)`，
+  读数与面板接受上报之间新增的流量保留到下次上报，不再被抹掉。
