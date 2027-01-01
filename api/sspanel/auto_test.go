@@ -84,3 +84,30 @@ func TestParsePanelCertConfig(t *testing.T) {
 		t.Fatalf("legacy panel must leave CertConfig nil: %+v", legacy.CertConfig)
 	}
 }
+
+func TestParsePanelDNS(t *testing.T) {
+	info := parseNode(t, "trojan", `{"offset_port_node":"10001","host":"node.example.com","enable_dns":true,"dns_type":"UseIP"}`)
+	if info.EnableDNS == nil || !*info.EnableDNS || info.DNSType != "UseIP" {
+		t.Fatalf("panel dns parsed wrong: enable=%v type=%q", info.EnableDNS, info.DNSType)
+	}
+	for _, raw := range []string{`1`, `"1"`} {
+		info = parseNode(t, "trojan", `{"offset_port_node":"10001","host":"node.example.com","enable_dns":`+raw+`,"dns_type":"useipv4"}`)
+		if info.EnableDNS == nil || !*info.EnableDNS || info.DNSType != "UseIPv4" {
+			t.Fatalf("enable_dns=%s parsed wrong: enable=%v type=%q", raw, info.EnableDNS, info.DNSType)
+		}
+	}
+	for _, raw := range []string{`false`, `0`, `"0"`} {
+		info = parseNode(t, "trojan", `{"offset_port_node":"10001","host":"node.example.com","enable_dns":`+raw+`}`)
+		if info.EnableDNS == nil || *info.EnableDNS {
+			t.Fatalf("enable_dns=%s must be explicit false: %v", raw, info.EnableDNS)
+		}
+	}
+	legacy := parseNode(t, "trojan", `{"offset_port_node":"10001","host":"node.example.com"}`)
+	if legacy.EnableDNS != nil || legacy.DNSType != "" {
+		t.Fatalf("legacy panel must leave dns unset: enable=%v type=%q", legacy.EnableDNS, legacy.DNSType)
+	}
+	bad := parseNode(t, "trojan", `{"offset_port_node":"10001","host":"node.example.com","enable_dns":true,"dns_type":"bogus"}`)
+	if bad.DNSType != "" {
+		t.Fatalf("invalid dns_type must be ignored, got %q", bad.DNSType)
+	}
+}
