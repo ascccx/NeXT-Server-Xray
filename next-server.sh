@@ -20,24 +20,20 @@ BLUE='\033[0;34m'
 CYAN='\033[0;36m'
 NC='\033[0m'
 
-# 添加快捷键 n
-SCRIPT_PATH=$(readlink -f "$0" 2>/dev/null || echo "$0")
-
-# 当前 shell 的别名快捷键
-if ! grep -q "^alias n=" ~/.bashrc; then
-    echo "alias n='bash $SCRIPT_PATH'" >> ~/.bashrc
-    echo "快捷键 'n' 已添加到 ~/.bashrc，请重新登录或执行 'source ~/.bashrc' 以生效。"
+# 添加快捷键 n：脚本保存到 ~/next-server.sh，别名/全局命令都指向它
+# （curl 管道运行时 $0 是临时 fd，不能直接拿来做别名）
+SCRIPT_PATH="$HOME/next-server.sh"
+if [ -f "$0" ] && [ "$(readlink -f "$0" 2>/dev/null)" != "$SCRIPT_PATH" ]; then
+    cp -f "$0" "$SCRIPT_PATH" 2>/dev/null
 fi
-
-# 全局命令快捷键：直接输入 n 即可运行
-if [ -d "/usr/local/bin" ] && [ ! -e "/usr/local/bin/n" ]; then
-    if ln -s "$SCRIPT_PATH" /usr/local/bin/n 2>/dev/null; then
-        chmod +x "$SCRIPT_PATH" 2>/dev/null
-        echo "全局快捷命令 'n' 已创建。"
-    elif command -v sudo &>/dev/null && sudo ln -s "$SCRIPT_PATH" /usr/local/bin/n 2>/dev/null; then
-        sudo chmod +x "$SCRIPT_PATH" 2>/dev/null
-        echo "全局快捷命令 'n' 已创建。"
-    fi
+if [ ! -s "$SCRIPT_PATH" ]; then
+    curl -sL -o "$SCRIPT_PATH" https://raw.githubusercontent.com/ascccx/NeXT-Server-Xray/main/next-server.sh 2>/dev/null
+fi
+chmod +x "$SCRIPT_PATH" 2>/dev/null
+sed -i '/^alias n=/d' ~/.bashrc 2>/dev/null
+echo "alias n='bash $SCRIPT_PATH'" >> ~/.bashrc
+if [ -d "/usr/local/bin" ]; then
+    ln -sf "$SCRIPT_PATH" /usr/local/bin/n 2>/dev/null || sudo ln -sf "$SCRIPT_PATH" /usr/local/bin/n 2>/dev/null
 fi
 
 # 检查系统架构
