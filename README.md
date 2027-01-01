@@ -75,7 +75,6 @@ Nodes:
 ```
 
 - `NodeType: auto`：协议跟随面板 sort（0–7 上表），面板改协议服务端自动切换。写具体协议名则固定，不跟随。
-- DNS：`DnsConfigPath` 指向 dns.json（示例在 Release 包 `config/`），面板 `custom_config` 写 `"enable_dns": true, "dns_type": "UseIP"` 下发让出站走内置 DNS 解析（v1.0.7+），服务端不用写；都不写则用系统 DNS。
 - 证书：面板 `custom_config.cert_config` 下发（推荐 `cert_mode: "dns"` 自动申请），覆盖本地 `CertConfig`。详见 [面板配置模版](docs/面板配置模版.md)。
 - 面板隐藏/禁用节点：服务端跳过该节点、其余节点照常启动；重新启用后自动拉起（v1.0.5+）。禁用不是故障，不用删服务端条目。
 
