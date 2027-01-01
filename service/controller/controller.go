@@ -74,6 +74,17 @@ func New(server *core.Instance, api api.API, config *Config, panelType string) *
 // local config but must not serve: hidden/disabled, deleted, or out
 // of bandwidth. These must never take the whole service down; the
 // node waits in periodic monitors and comes up when re-enabled.
+// resetETags forces the next panel sync to fetch full node/user
+// data instead of trusting ETags. Required across hide/show
+// transitions: while hidden the user list ETag does not change,
+// so re-enabling would otherwise get 304 forever and the inbound
+// would serve with no users (SS "failed to match an user").
+func (c *Controller) resetETags() {
+	if r, ok := c.apiClient.(interface{ ResetETags() }); ok {
+		r.ResetETags()
+	}
+}
+
 func isNodeUnavailable(err error) bool {
 	return errors.Is(err, api.ErrNodeNotEnabled) ||
 		errors.Is(err, api.ErrNodeNotFound) ||
@@ -95,6 +106,7 @@ func (c *Controller) Start() error {
 	newNodeInfo, err := c.apiClient.GetNodeInfo()
 	if err != nil {
 		if isNodeUnavailable(err) {
+			c.resetETags()
 			log.Printf("%s node unavailable at startup (%s); waiting for panel to enable it", c.logPrefix(), err)
 			c.startTasks()
 			return nil
@@ -123,13 +135,19 @@ func (c *Controller) bringUpNode(newNodeInfo *api.NodeInfo) error {
 		return err
 	}
 	userInfo, err := c.apiClient.GetUserList()
+	if errors.Is(err, api.ErrUserNotModified) {
+		// ETag survived a hide/show cycle; force a full fetch.
+		c.resetETags()
+		userInfo, err = c.apiClient.GetUserList()
+	}
 	if err != nil {
+		_ = c.removeOldTag(c.Tag)
+		c.nodeInfo = nil
+		c.Tag = ""
+		empty := []api.UserInfo{}
+		c.userList = &empty
 		if isNodeUnavailable(err) {
-			_ = c.removeOldTag(c.Tag)
-			c.nodeInfo = nil
-			c.Tag = ""
-			empty := []api.UserInfo{}
-			c.userList = &empty
+			c.resetETags()
 			log.Printf("%s node unavailable while starting (%s); waiting", c.logPrefix(), err)
 			return nil
 		}
@@ -137,6 +155,11 @@ func (c *Controller) bringUpNode(newNodeInfo *api.NodeInfo) error {
 	}
 	c.userList = userInfo
 	if err := c.addNewUser(userInfo, newNodeInfo); err != nil {
+		_ = c.removeOldTag(c.Tag)
+		c.nodeInfo = nil
+		c.Tag = ""
+		empty := []api.UserInfo{}
+		c.userList = &empty
 		return err
 	}
 	if err := c.AddInboundLimiter(c.Tag, newNodeInfo.SpeedLimit, userInfo); err != nil {
@@ -157,6 +180,7 @@ func (c *Controller) bringUpNode(newNodeInfo *api.NodeInfo) error {
 // tearDownNode removes inbound/outbound/limiter and clears users when
 // the panel disables/hides the node; monitors keep running.
 func (c *Controller) tearDownNode(reason error) {
+	c.resetETags()
 	if c.nodeInfo == nil {
 		return
 	}
@@ -228,7 +252,20 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 			return nil
 		case errors.Is(err, api.ErrNodeNotModified):
 			if c.nodeInfo == nil {
-				return nil
+				// Deployed while hidden: ETag may match even
+				// though we never loaded the node. Force full
+				// fetch; if still unavailable, wait quietly.
+				c.resetETags()
+				newNodeInfo, err = c.apiClient.GetNodeInfo()
+				if err != nil {
+					if isNodeUnavailable(err) {
+						c.resetETags()
+					} else if !errors.Is(err, api.ErrNodeNotModified) {
+						log.Print(err)
+					}
+					return nil
+				}
+				break
 			}
 			nodeInfoChanged = false
 			newNodeInfo = c.nodeInfo
