@@ -569,6 +569,7 @@ Log:
   Level: warning
 DnsConfigPath: /etc/next-server/dns.json
 RouteConfigPath: /etc/next-server/route.json
+InboundConfigPath: /etc/next-server/custom_inbound.json
 OutboundConfigPath: /etc/next-server/custom_outbound.json
 Nodes:
 $all_nodes
@@ -1560,6 +1561,7 @@ Log:
   Level: warning
 DnsConfigPath: /etc/next-server/dns.json
 RouteConfigPath: /etc/next-server/route.json
+InboundConfigPath: /etc/next-server/custom_inbound.json
 OutboundConfigPath: /etc/next-server/custom_outbound.json
 Nodes:
 EOF
