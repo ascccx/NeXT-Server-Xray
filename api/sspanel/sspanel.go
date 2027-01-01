@@ -567,6 +567,17 @@ func (c *APIClient) ParseSSPanelNodeInfo(nodeInfoResponse *NodeInfoResponse) (*a
 		ZeroRTT:              nodeConfig.ZeroRTT,
 		PaddingScheme:        nodeConfig.PaddingScheme,
 	}
+	if nodeConfig.EnableDNS != nil && nodeConfig.EnableDNS.Set {
+		enableDNS := nodeConfig.EnableDNS.Value
+		nodeInfo.EnableDNS = &enableDNS
+	}
+	if dnsType, ok := api.NormalizeDNSType(nodeConfig.DNSType); ok {
+		nodeInfo.DNSType = dnsType
+	} else {
+		// Availability first: a bad dns_type must not stop the
+		// node; ignore it and keep local behavior.
+		log.Printf("custom_config dns_type %q is invalid (want AsIs/UseIP/UseIPv4/UseIPv6); ignoring", nodeConfig.DNSType)
+	}
 	if nodeConfig.CertConfig != nil {
 		nodeInfo.CertConfig = &api.PanelCertConfig{
 			CertMode:   strings.ToLower(strings.TrimSpace(nodeConfig.CertConfig.CertMode)),
