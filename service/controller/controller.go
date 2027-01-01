@@ -181,6 +181,16 @@ func (c *Controller) bringUpNode(newNodeInfo *api.NodeInfo) error {
 // the panel disables/hides the node; monitors keep running.
 func (c *Controller) tearDownNode(reason error) {
 	c.resetETags()
+	// Flush unreported traffic before userList/Tag are cleared:
+	// the periodic report only walks the current user list under
+	// the current tag, so counters left behind here would never
+	// be reported. Availability first: a failed flush is logged
+	// and teardown continues; counters keep their values.
+	if c.Tag != "" && c.userList != nil && len(*c.userList) > 0 {
+		if err := c.flushTraffic(*c.userList, c.Tag); err != nil {
+			log.Printf("%s flush traffic before teardown failed (continuing): %s", c.logPrefix(), err)
+		}
+	}
 	if c.nodeInfo == nil {
 		return
 	}
@@ -305,6 +315,16 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 		if !reflect.DeepEqual(c.nodeInfo, newNodeInfo) {
 			// Remove old tag
 			oldTag := c.Tag
+			// A protocol/port change changes the node tag, and
+			// user counters are keyed by tag: flush the old
+			// tag's traffic before rebuilding, or it is orphaned
+			// (the report loop only walks the current tag). A
+			// failed flush is logged and the rebuild continues.
+			if newTag := c.buildNodeTagFor(newNodeInfo); newTag != oldTag && c.userList != nil && len(*c.userList) > 0 {
+				if err := c.flushTraffic(*c.userList, oldTag); err != nil {
+					log.Printf("%s flush traffic before tag change failed (continuing): %s", c.logPrefix(), err)
+				}
+			}
 			err := c.removeOldTag(oldTag)
 			if err != nil {
 				log.Print(err)
@@ -361,9 +381,17 @@ func (c *Controller) nodeInfoMonitor() (err error) {
 			deleted, added = compareUserList(c.userList, newUserInfo)
 
 			if len(deleted) > 0 {
+				// Flush deleted users' traffic before removal:
+				// once they leave userList the report loop never
+				// visits their counters again. A failed flush is
+				// logged and removal continues (availability
+				// first); counters keep their values.
+				if err := c.flushTraffic(deleted, c.Tag); err != nil {
+					log.Printf("%s flush traffic for deleted users failed (continuing): %s", c.logPrefix(), err)
+				}
 				deletedEmail := make([]string, len(deleted))
-				for i, u := range deleted {
-					deletedEmail[i] = fmt.Sprintf("%s|%s|%d", c.Tag, u.Email, u.UID)
+				for i := range deleted {
+					deletedEmail[i] = buildUserTagFor(c.Tag, &deleted[i])
 				}
 				err := c.removeUsers(deletedEmail, c.Tag)
 				if err != nil {
@@ -551,15 +579,13 @@ func (c *Controller) userInfoMonitor() (err error) {
 		}
 	}
 	// Get User traffic
-	var userTraffic []api.UserTraffic
-	var upCounterList []stats.Counter
-	var downCounterList []stats.Counter
 	AutoSpeedLimit := int64(c.config.AutoSpeedLimitConfig.Limit)
 	UpdatePeriodic := int64(c.config.UpdatePeriodic)
 	limitedUsers := make([]api.UserInfo, 0)
 
-	for _, user := range *c.userList {
-		up, down, upCounter, downCounter := c.getTraffic(c.buildUserTag(&user))
+	readings := c.collectTraffic(*c.userList, c.Tag)
+	for _, reading := range readings {
+		user, up, down := reading.user, reading.up, reading.down
 		if up > 0 || down > 0 {
 			// Over speed users
 			if AutoSpeedLimit > 0 {
@@ -580,19 +606,6 @@ func (c *Controller) userInfoMonitor() (err error) {
 				}
 			}
 
-			userTraffic = append(userTraffic, api.UserTraffic{
-				UID:      user.UID,
-				Email:    user.Email,
-				Upload:   up,
-				Download: down})
-
-			if upCounter != nil {
-				upCounterList = append(upCounterList, upCounter)
-			}
-
-			if downCounter != nil {
-				downCounterList = append(downCounterList, downCounter)
-			}
 		} else {
 			delete(c.warnedUsers, user)
 		}
@@ -604,17 +617,9 @@ func (c *Controller) userInfoMonitor() (err error) {
 		}
 	}
 
-	if len(userTraffic) > 0 {
-		var err error // Define an empty error
-		if !c.config.DisableUploadTraffic {
-			err = c.apiClient.ReportUserTraffic(&userTraffic)
-		}
-		// If report traffic error, not clear the traffic
-		if err != nil {
-			log.Print(err)
-		} else {
-			c.resetTraffic(&upCounterList, &downCounterList)
-		}
+	// If report traffic error, not clear the traffic
+	if err := c.reportTraffic(readings); err != nil {
+		log.Print(err)
 	}
 	// Report Online info
 	if onlineDevice, err := c.GetOnlineDevice(c.Tag); err != nil {
@@ -642,7 +647,11 @@ func (c *Controller) userInfoMonitor() (err error) {
 }
 
 func (c *Controller) buildNodeTag() string {
-	return fmt.Sprintf("%s_%s_%d", c.nodeInfo.NodeType, c.config.ListenIP, c.nodeInfo.Port)
+	return c.buildNodeTagFor(c.nodeInfo)
+}
+
+func (c *Controller) buildNodeTagFor(nodeInfo *api.NodeInfo) string {
+	return fmt.Sprintf("%s_%s_%d", nodeInfo.NodeType, c.config.ListenIP, nodeInfo.Port)
 }
 
 func (c *Controller) logPrefix() string {
@@ -777,33 +786,121 @@ func (c *Controller) removeUsers(users []string, tag string) error {
 }
 
 func (c *Controller) getTraffic(email string) (up int64, down int64, upCounter stats.Counter, downCounter stats.Counter) {
+	if c.stm == nil {
+		return 0, 0, nil, nil
+	}
 	upName := "user>>>" + email + ">>>traffic>>>uplink"
 	downName := "user>>>" + email + ">>>traffic>>>downlink"
 	upCounter = c.stm.GetCounter(upName)
 	downCounter = c.stm.GetCounter(downName)
 
-	if upCounter != nil && upCounter.Value() != 0 {
-		up = upCounter.Value()
-	} else {
-		upCounter = nil
+	if upCounter != nil {
+		if v := upCounter.Value(); v > 0 {
+			up = v
+		} else {
+			upCounter = nil
+		}
 	}
 
-	if downCounter != nil && downCounter.Value() != 0 {
-		down = downCounter.Value()
-	} else {
-		downCounter = nil
+	if downCounter != nil {
+		if v := downCounter.Value(); v > 0 {
+			down = v
+		} else {
+			downCounter = nil
+		}
 	}
 
 	return up, down, upCounter, downCounter
 }
 
-func (c *Controller) resetTraffic(upCounterList *[]stats.Counter, downCounterList *[]stats.Counter) {
-	for _, upCounter := range *upCounterList {
-		upCounter.Set(0)
-	}
+// trafficCounter pairs a stats counter with the amount read from it
+// for one report, so reset can subtract exactly what was reported.
+type trafficCounter struct {
+	counter stats.Counter
+	amount  int64
+}
 
-	for _, downCounter := range *downCounterList {
-		downCounter.Set(0)
+// trafficReading is one user's counters under a given node tag.
+type trafficReading struct {
+	user     api.UserInfo
+	up, down int64
+	counters []trafficCounter
+}
+
+// collectTraffic reads every listed user's counters under tag
+// (which may be an old tag about to be abandoned).
+func (c *Controller) collectTraffic(users []api.UserInfo, tag string) []trafficReading {
+	readings := make([]trafficReading, 0, len(users))
+	for i := range users {
+		user := users[i]
+		up, down, upCounter, downCounter := c.getTraffic(buildUserTagFor(tag, &user))
+		reading := trafficReading{user: user, up: up, down: down}
+		if upCounter != nil {
+			reading.counters = append(reading.counters, trafficCounter{counter: upCounter, amount: up})
+		}
+		if downCounter != nil {
+			reading.counters = append(reading.counters, trafficCounter{counter: downCounter, amount: down})
+		}
+		readings = append(readings, reading)
+	}
+	return readings
+}
+
+// reportTraffic reports the non-zero readings and, only on success,
+// subtracts the reported amounts from their counters. On failure
+// counters keep their values so the traffic is retried next cycle
+// (or by a later flush while the user/tag is still reachable).
+func (c *Controller) reportTraffic(readings []trafficReading) error {
+	var userTraffic []api.UserTraffic
+	var counters []trafficCounter
+	for _, reading := range readings {
+		if reading.up > 0 || reading.down > 0 {
+			userTraffic = append(userTraffic, api.UserTraffic{
+				UID:      reading.user.UID,
+				Email:    reading.user.Email,
+				Upload:   reading.up,
+				Download: reading.down})
+			counters = append(counters, reading.counters...)
+		}
+	}
+	if len(userTraffic) == 0 {
+		return nil
+	}
+	if c.config == nil || !c.config.DisableUploadTraffic {
+		if c.apiClient == nil {
+			return errors.New("report traffic: no api client")
+		}
+		if err := c.apiClient.ReportUserTraffic(&userTraffic); err != nil {
+			return err
+		}
+	}
+	c.resetTraffic(counters)
+	return nil
+}
+
+// flushTraffic reports and clears the listed users' traffic under
+// tag immediately, instead of waiting for the periodic report.
+// Callers use it right before those users or that tag stop being
+// reachable by the periodic loop (user deleted, node hidden,
+// node tag changed); otherwise the counters would be orphaned
+// and their traffic lost. Callers log a failure and continue:
+// availability first, counters keep their values on failure.
+func (c *Controller) flushTraffic(users []api.UserInfo, tag string) error {
+	if len(users) == 0 || tag == "" {
+		return nil
+	}
+	return c.reportTraffic(c.collectTraffic(users, tag))
+}
+
+// resetTraffic subtracts exactly the reported amounts instead of
+// Set(0): traffic that arrived between reading the counters and
+// the panel accepting the report stays in the counter for the
+// next report instead of being wiped.
+func (c *Controller) resetTraffic(counters []trafficCounter) {
+	for _, tc := range counters {
+		if tc.counter != nil && tc.amount != 0 {
+			tc.counter.Add(-tc.amount)
+		}
 	}
 }
 
