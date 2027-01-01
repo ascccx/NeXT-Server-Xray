@@ -174,5 +174,12 @@ func cipherFromString(c string) shadowsocks.CipherType {
 }
 
 func (c *Controller) buildUserTag(user *api.UserInfo) string {
-	return fmt.Sprintf("%s|%s|%d", c.Tag, user.Email, user.UID)
+	return buildUserTagFor(c.Tag, user)
+}
+
+// buildUserTagFor builds the stats-counter identity for a user under
+// an explicit node tag. Traffic flushing needs this for the old tag
+// after the node tag has already changed (or is about to).
+func buildUserTagFor(tag string, user *api.UserInfo) string {
+	return fmt.Sprintf("%s|%s|%d", tag, user.Email, user.UID)
 }
