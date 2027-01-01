@@ -20,18 +20,32 @@ type fakeAPI struct {
 	nodeInfo *api.NodeInfo
 	nodeErr  error
 	users    []api.UserInfo
+	// ETag simulation: when etag is set and stored matches, the
+	// panel answers 304 (NotModified) like SSPanel does.
+	nodeETag, usersETag     string
+	storedNode, storedUsers string
 }
+
+func (f *fakeAPI) ResetETags() { f.storedNode, f.storedUsers = "", "" }
 
 func (f *fakeAPI) GetNodeInfo() (*api.NodeInfo, error) {
 	if f.nodeErr != nil {
 		return nil, f.nodeErr
 	}
+	if f.nodeETag != "" && f.storedNode == f.nodeETag {
+		return nil, api.ErrNodeNotModified
+	}
+	f.storedNode = f.nodeETag
 	return f.nodeInfo, nil
 }
 func (f *fakeAPI) GetUserList() (*[]api.UserInfo, error) {
 	if f.nodeErr != nil {
 		return nil, f.nodeErr
 	}
+	if f.usersETag != "" && f.storedUsers == f.usersETag {
+		return nil, api.ErrUserNotModified
+	}
+	f.storedUsers = f.usersETag
 	return &f.users, nil
 }
 func (f *fakeAPI) ReportNodeOnlineUsers(*[]api.OnlineUser) error { return nil }
@@ -168,5 +182,81 @@ func TestRealErrorStillFailsStart(t *testing.T) {
 	c := newTestController(t, fake)
 	if err := c.Start(); err == nil {
 		t.Fatal("real errors must not be masked")
+	}
+}
+
+// Regression: hide -> show with unchanged ETags must restore users
+// without restart. Previously bringUpNode got ErrUserNotModified
+// and left the inbound serving with zero users.
+func TestHideShowRestoresUsersWithSameETags(t *testing.T) {
+	fake := &fakeAPI{
+		nodeInfo:  &api.NodeInfo{NodeType: api.NodeTypeShadowsocks, NodeID: 12, Port: 19101, CipherMethod: "aes-128-gcm"},
+		users:     []api.UserInfo{{UID: 1, Email: "u@example.com", UUID: "11111111-2222-3333-4444-555555555555", Passwd: "pw", Method: "aes-128-gcm"}},
+		nodeETag:  "node-v1",
+		usersETag: "users-v1",
+	}
+	c := newTestController(t, fake)
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	if len(*c.userList) != 1 {
+		t.Fatalf("users not loaded at start: %+v", c.userList)
+	}
+
+	// Hide in panel, then show again; ETags do not change.
+	fake.nodeErr = api.ErrNodeNotEnabled
+	if err := c.nodeInfoMonitor(); err != nil {
+		t.Fatal(err)
+	}
+	if c.nodeInfo != nil {
+		t.Fatal("node should be offline while hidden")
+	}
+	fake.nodeErr = nil
+	if err := c.nodeInfoMonitor(); err != nil {
+		t.Fatal(err)
+	}
+	if c.nodeInfo == nil || c.Tag == "" {
+		t.Fatal("node should be back up after show")
+	}
+	if c.userList == nil || len(*c.userList) != 1 {
+		t.Fatalf("users not restored after hide/show: %+v", c.userList)
+	}
+	// Next cycles with 304s must keep users.
+	if err := c.nodeInfoMonitor(); err != nil {
+		t.Fatal(err)
+	}
+	if len(*c.userList) != 1 {
+		t.Fatalf("users lost on NotModified cycle: %+v", c.userList)
+	}
+}
+
+// Regression: deployed while hidden, ETag already cached; showing
+// the node must force a full fetch instead of 304-forever.
+func TestDeployedWhileHiddenRecoversOnShow(t *testing.T) {
+	fake := &fakeAPI{
+		nodeErr:     api.ErrNodeNotEnabled,
+		nodeInfo:    &api.NodeInfo{NodeType: api.NodeTypeTrojan, NodeID: 12, Port: 19102, Security: "none"},
+		users:       []api.UserInfo{{UID: 1, Email: "u@example.com", UUID: "11111111-2222-3333-4444-555555555555"}},
+		nodeETag:    "node-v1",
+		usersETag:   "users-v1",
+		storedNode:  "node-v1",
+		storedUsers: "users-v1",
+	}
+	c := newTestController(t, fake)
+	if err := c.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+
+	fake.nodeErr = nil
+	if err := c.nodeInfoMonitor(); err != nil {
+		t.Fatal(err)
+	}
+	if c.nodeInfo == nil {
+		t.Fatal("node should come up after show")
+	}
+	if c.userList == nil || len(*c.userList) != 1 {
+		t.Fatalf("users not loaded after show: %+v", c.userList)
 	}
 }
