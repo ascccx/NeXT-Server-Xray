@@ -274,3 +274,13 @@ Audited against the fork's deprecation warnings and Xray docs:
 - Real errors (network, bad config) still fail startup as before.
 
 - SS cipher: node method wins over per-user method (server + subscription agree).
+
+## 面板下发出站 DNS（v1.0.7）
+
+- 面板 `custom_config.enable_dns` / `dns_type` 分别覆盖本地
+  `ControllerConfig.EnableDNS` / `DNSType`，最小 config.yml 两者
+  都不用写。`enable_dns` 接受 true/false、1/0、"1"/"0"，显式
+  false 可关掉本地已启用的 DNS。`dns_type` 接受
+  AsIs/UseIP/UseIPv4/UseIPv6（大小写不敏感），非法值警告并忽略
+  （可用性优先）。只开启不填类型默认 UseIP。面板改任一值，
+  下次同步自动重建节点出站。
