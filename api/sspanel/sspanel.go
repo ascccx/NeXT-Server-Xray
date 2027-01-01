@@ -166,6 +166,15 @@ func (c *APIClient) parseResponse(res *resty.Response, path string, err error) (
 	return response, nil
 }
 
+// ResetETags clears cached ETags so the next sync fetches full
+// node/user/rule data. Called across hide/show transitions where
+// ETags may not change while local state was torn down.
+func (c *APIClient) ResetETags() {
+	for k := range c.eTags {
+		c.eTags[k] = ""
+	}
+}
+
 // GetNodeInfo will pull NodeInfo Config from SSPanel
 func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 	path := fmt.Sprintf("/mod_mu/nodes/%d/info", c.NodeID)
@@ -180,14 +189,17 @@ func (c *APIClient) GetNodeInfo() (nodeInfo *api.NodeInfo, err error) {
 			return nil, api.ErrNodeNotModified
 		}
 
-		if res.Header().Get("ETag") != "" && res.Header().Get("ETag") != c.eTags["node"] {
-			c.eTags["node"] = res.Header().Get("ETag")
-		}
 	}
 
 	response, err := c.parseResponse(res, path, err)
 	if err != nil {
+		// Do not cache ETag from error (e.g. node hidden)
+		// responses, or re-enabling may return 304 forever.
+		c.eTags["node"] = ""
 		return nil, err
+	}
+	if res != nil && res.Header().Get("ETag") != "" {
+		c.eTags["node"] = res.Header().Get("ETag")
 	}
 
 	nodeInfoResponse := new(NodeInfoResponse)
@@ -225,9 +237,6 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 			return nil, api.ErrUserNotModified
 		}
 
-		if res.Header().Get("ETag") != "" && res.Header().Get("ETag") != c.eTags["users"] {
-			c.eTags["users"] = res.Header().Get("ETag")
-		}
 	}
 
 	response, err := c.parseResponse(res, path, err)
@@ -235,6 +244,9 @@ func (c *APIClient) GetUserList() (UserList *[]api.UserInfo, err error) {
 		// Clear users ETag when WebAPI error occurs, or it can't recover
 		c.eTags["users"] = ""
 		return nil, err
+	}
+	if res != nil && res.Header().Get("ETag") != "" {
+		c.eTags["users"] = res.Header().Get("ETag")
 	}
 
 	userListResponse := new([]UserResponse)
@@ -329,14 +341,15 @@ func (c *APIClient) GetNodeRule() (*[]api.DetectRule, error) {
 			return nil, api.ErrRuleNotModified
 		}
 
-		if res.Header().Get("ETag") != "" && res.Header().Get("ETag") != c.eTags["rules"] {
-			c.eTags["rules"] = res.Header().Get("ETag")
-		}
 	}
 
 	response, err := c.parseResponse(res, path, err)
 	if err != nil {
+		c.eTags["rules"] = ""
 		return nil, err
+	}
+	if res != nil && res.Header().Get("ETag") != "" {
+		c.eTags["rules"] = res.Header().Get("ETag")
 	}
 
 	ruleListResponse := new([]RuleItem)
