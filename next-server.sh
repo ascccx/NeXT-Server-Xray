@@ -151,6 +151,8 @@ function download_and_install() {
             cp -a "$INSTALL_DIR/config/$f" "$INSTALL_DIR/$f"
         fi
     done
+    # 辅助配置已补齐到根目录，删掉包里的 config/ 子目录
+    rm -rf "$INSTALL_DIR/config"
     # geo 数据缺失时下载（route.json 的 geoip/geosite 规则需要）
     for f in geoip.dat geosite.dat; do
         if [ ! -e "$INSTALL_DIR/$f" ]; then
