@@ -63,6 +63,9 @@ bash <(curl -Ls https://raw.githubusercontent.com/ascccx/NeXT-Server-Xray/main/n
 
 ```yaml
 DnsConfigPath: /etc/next-server/dns.json
+RouteConfigPath: /etc/next-server/route.json
+InboundConfigPath: /etc/next-server/custom_inbound.json
+OutboundConfigPath: /etc/next-server/custom_outbound.json
 Nodes:
   - PanelType: "sspanel-old"
     ApiConfig:
