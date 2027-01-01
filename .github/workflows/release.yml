@@ -17,8 +17,6 @@ on:
       - "go.mod"
       - "go.sum"
       - ".github/workflows/*.yml"
-  release:
-    types: [ published ]
 
 jobs:
   build:
@@ -109,12 +107,3 @@ jobs:
           name: next-server-${{ steps.get_filename.outputs.ASSET_NAME }}
           path: |
             ./next-server-${{ steps.get_filename.outputs.ASSET_NAME }}/*
-      - name: Upload files to release
-        uses: svenstaro/upload-release-action@v2
-        if: ${{ github.event_name == 'release' }}
-        with:
-          repo_token: ${{ secrets.GITHUB_TOKEN }}
-          file: ./next-server-${{ steps.get_filename.outputs.ASSET_NAME }}.zip*
-          tag: ${{ github.ref }}
-          file_glob: true
-          overwrite: true
