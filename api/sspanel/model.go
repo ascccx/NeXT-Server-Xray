@@ -73,6 +73,11 @@ type CustomConfig struct {
 	// AnyTLS
 	PaddingScheme api.StringList `json:"padding_scheme"`
 
+	// Outbound DNS issued by the panel; when present it overrides
+	// local ControllerConfig.EnableDNS/DNSType.
+	EnableDNS *api.FlexBool `json:"enable_dns"`
+	DNSType   string        `json:"dns_type"`
+
 	// CertConfig issued by the panel; when present it overrides
 	// the local CertConfig in config.yml.
 	CertConfig *PanelCertConfig `json:"cert_config"`
