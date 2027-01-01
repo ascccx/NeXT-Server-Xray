@@ -148,6 +148,21 @@ function download_and_install() {
 
     chmod +x "$INSTALL_DIR/next-server"
 
+    # 辅助配置从 release 包 config/ 补齐到安装目录根（config.yml 路径指向根目录）
+    local f
+    for f in custom_inbound.json custom_outbound.json dns.json route.json rulelist; do
+        if [ ! -e "$INSTALL_DIR/$f" ] && [ -e "$INSTALL_DIR/config/$f" ]; then
+            cp -a "$INSTALL_DIR/config/$f" "$INSTALL_DIR/$f"
+        fi
+    done
+    # geo 数据缺失时下载（route.json 的 geoip/geosite 规则需要）
+    for f in geoip.dat geosite.dat; do
+        if [ ! -e "$INSTALL_DIR/$f" ]; then
+            echo -e "${BLUE}正在下载 $f...${NC}"
+            wget -q -O "$INSTALL_DIR/$f" "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/$f" || rm -f "$INSTALL_DIR/$f"
+        fi
+    done
+
     # 关键端口占用检查（443/80 被其它程序占用时提示）
     for port in 443 80; do
         if command -v ss >/dev/null 2>&1; then
