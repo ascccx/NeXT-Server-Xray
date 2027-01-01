@@ -292,3 +292,19 @@ Audited against the fork's deprecation warnings and Xray docs:
   不变，重新打开拿到 304 后 bring-up 半完成。隐藏/打开转换时
   现在清 ETag 强制全量拉取节点与用户；错误响应（节点隐藏）的
   ETag 不再缓存；bring-up 失败干净回滚，下次同步重试。
+
+## v1.0.9：真实 IP 优先取 CF-Connecting-IP
+
+- 套 CDN 经中转（优选 IP）时 XFF 第一个是中转机 IP，在线 IP 显示中转地址（v6 明显）。
+  `trusted_x_forwarded_for: "cloudflare"` 时优先取 CF-Connecting-IP 的合法值，
+  非法/缺失回退原 XFF 逻辑；直连节点不受影响。
+- 内核 fork 本地副本放 `third_party/xray-core`（同 pin，commit 8b958a12），
+  唯一差异是 `common/protocol/http/headers.go` 一段补丁；同步方式见 `third_party/README.md`。
+
+## v1.0.9
+
+- CDN 节点真实 IP 优先取 `CF-Connecting-IP`：经中转（优选 IP）时
+  X-Forwarded-For 第一个地址是中转机 IP，面板在线 IP 显示错误。
+  内核补丁在 fork `ascccx/xray-core`（基于 wyx2685 fork pin commit），
+  go.mod replace 指向该 fork。仅配了 `trusted_x_forwarded_for`
+  的节点受影响，直连节点不变。
