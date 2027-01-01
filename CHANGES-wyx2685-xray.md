@@ -284,3 +284,11 @@ Audited against the fork's deprecation warnings and Xray docs:
   AsIs/UseIP/UseIPv4/UseIPv6（大小写不敏感），非法值警告并忽略
   （可用性优先）。只开启不填类型默认 UseIP。面板改任一值，
   下次同步自动重建节点出站。
+
+## 隐藏节点重新打开恢复用户（v1.0.8）
+
+- 修复：面板隐藏节点再打开，入站可能零用户运行（SS 报
+  "failed to match an user"），重启才通。隐藏期间用户列表 ETag
+  不变，重新打开拿到 304 后 bring-up 半完成。隐藏/打开转换时
+  现在清 ETag 强制全量拉取节点与用户；错误响应（节点隐藏）的
+  ETag 不再缓存；bring-up 失败干净回滚，下次同步重试。
