@@ -308,3 +308,14 @@ Audited against the fork's deprecation warnings and Xray docs:
   内核补丁在 fork `ascccx/xray-core`（基于 wyx2685 fork pin commit），
   go.mod replace 指向该 fork。仅配了 `trusted_x_forwarded_for`
   的节点受影响，直连节点不变。
+
+## v1.0.10：回退 CF-Connecting-IP 优先
+
+- v1.0.9 改错了。实测中转链请求头：`X-Forwarded-For` 为
+  「真实客户端 IP, 中转 IP」，`CF-Connecting-IP` 为中转 IP
+  （连 Cloudflare 的是中转机）。取 XFF 第一个才对，优先取
+  CF-Connecting-IP 的值反而显示中转地址。
+- fork `ascccx/xray-core` 的 `common/protocol/http/headers.go`
+  还原为上游 pin 原版；`CF-Connecting-IP` 只作受信任标记，
+  不取其值。go.mod replace 指向 fork 回退 commit。
+  直连节点不受影响。
